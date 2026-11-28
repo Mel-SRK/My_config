@@ -1,5 +1,5 @@
 # TSV：仓库路径、安装路径、权限(user/root)、说明四个必填字段；可选第五字段 state 表示运行时状态（check-sync 不计内容漂移，缺失仍失败）
-niri/config.kdl	~/.config/niri/config.kdl	user	niri 主配置：输出、键位、启动项
+niri/config.kdl	~/.config/niri/config.kdl	user	niri 主配置：启动焦点、键位、启动项
 niri/noctalia.kdl	~/.config/niri/noctalia.kdl	user	niri 焦点框/边框配色
 xdg-desktop-portal/niri-portals.conf	~/.config/xdg-desktop-portal/niri-portals.conf	user	niri Portal：截图 wlr、录屏 GNOME、访问授权 GTK
 autostart/com.pylogmon.Manggo.desktop	~/.config/autostart/com.pylogmon.Manggo.desktop	user	Manggo 登录自启（应用管理，保留已有设置）	state
@@ -10,7 +10,7 @@ fontconfig/fonts.conf	~/.config/fontconfig/fonts.conf	user	字体渲染
 gtk-3.0/settings.ini	~/.config/gtk-3.0/settings.ini	user	GTK3 暗色
 gtk-4.0/settings.ini	~/.config/gtk-4.0/settings.ini	user	GTK4 暗色
 environment.d/	~/.config/environment.d/	user	登录级环境变量（重新登录生效）
-kanshi/config	~/.config/kanshi/config	user	外接屏 profile（docked-dp1 / docked-dp2 / mobile）
+kanshi/config	~/.config/kanshi/config	user	显示参数与热插拔档位（docked-dp1 / docked-dp2 / mobile）
 fcitx5/config	~/.config/fcitx5/config	user	输入法快捷键与行为
 fcitx5/profile	~/.config/fcitx5/profile	user	输入法组与当前默认输入法	state
 fcitx5/conf/chttrans.conf	~/.config/fcitx5/conf/chttrans.conf	user	输入法组件配置

@@ -24,7 +24,7 @@
 
 - 合成器 **niri 26.04**（滚动式列布局）；桌面 Shell **Noctalia v5**（`extra/noctalia`，二进制 `noctalia`）
 - 登录器 **greetd + noctalia-greeter**（`/etc/greetd/config.toml`），`sddm` 已 disabled
-- 显示：内屏 `eDP-1` 2240x1400@60.002 scale 1.166667（`position x=2560`）；外接 `DP-1` HKC G27H2Max 2560x1440@200 scale 1（`position 0,0`）；热插拔切换交给 kanshi
+- 显示：内屏 `eDP-1` 2240x1400@60.002、缩放 1.166667、启用 VRR。外接 HKC G27H2Max 2560x1440@200、缩放 1。显示参数和热插拔档位统一由 [kanshi](kanshi/config) 管理。
 - 默认终端 Foot，使用 Alacritty 同款 CaskaydiaCove Nerd Font Mono 11 pt、Noctalia 配色、85% 背景不透明度和模糊；shell zsh + oh-my-zsh（`/usr/share/oh-my-zsh`）+ powerlevel10k
 - 输入法 fcitx5，当前默认 `pinyin`；X11/Java 应用走 xwayland-satellite
 - 代理统一 `127.0.0.1:7897`（Clash Verge）；防火墙 firewalld（`nftables.service` 未启用）
@@ -153,13 +153,13 @@ greetd 的两个文件（`/etc/greetd/config.toml`、`/etc/pam.d/greetd`）装�
 
 | profile | 触发 | 结果 |
 |---|---|---|
-| `docked-dp1` | 插上 DP-1 | `eDP-1` 关闭，`DP-1` 2560x1440@200 scale 1 |
-| `docked-dp2` | 插上 DP-2 | 双屏：DP-2 在左 200Hz，eDP-1 在右 scale 1.166667 |
-| `mobile` | 拔掉全部外接屏 | `eDP-1` 2240x1400@60.002 scale 1.166667 |
+| `docked-dp1` | 内屏和 DP-1 已连接 | 仅启用 `DP-1`，位置 `0,0` |
+| `docked-dp2` | 内屏和 DP-2 已连接 | `DP-2` 在左 `0,0`，`eDP-1` 在右 `2560,0`，内屏启用 VRR |
+| `mobile` | 仅内屏已连接 | 启用 `eDP-1`，位置 `0,0`，启用 VRR |
 
-`mobile` 里必须显式写 `enable`，否则 kanshi 匹配到了却无法重新启用被关过的 `eDP-1`。kanshi 判断的是物理连接状态：DP-1 接线保持 docked-dp1，DP-2 接线保持 docked-dp2，外接全部拔掉才回 mobile。
+[`kanshi/config`](kanshi/config) 的顶层 `output` 给档位中列出的输出提供默认值。档位按已连接的整组输出匹配，关闭的内屏也参与匹配。`mobile` 显式 `enable`，从 `docked-dp1` 拔线后会重新启用内屏。niri 的 `focus-at-startup` 使启动时优先聚焦已连接的外屏。
 
-刷新率在 niri `output` 块和 kanshi profile 里各写一份，两处必须一致；不一致会看到启动后被反复切换。
+开盖启动时，niri 先以首选模式、自动缩放和自动定位启用已接屏幕，随后由 `kanshi.service` 应用匹配档位。niri 重载时如果输出配置有改动，会清除运行时的输出设置。两份配置一起更新时，等 niri 重载成功后运行 `systemctl --user restart kanshi.service`，再用 `kanshictl status` 和 `niri msg outputs` 核对。停止 kanshi 后，已应用的输出设置仍会留在当前 niri 会话中。
 
 ## Noctalia v5
 
