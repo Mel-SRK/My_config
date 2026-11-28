@@ -61,20 +61,21 @@ systemctl --user is-active niri.service xdg-desktop-autostart.target
 systemctl --user status app-com.pylogmon.Manggo@autostart.service
 ```
 
-## 截图 Portal
+## niri Portal 路由
 
 配置文件是 [`xdg-desktop-portal/niri-portals.conf`](../xdg-desktop-portal/niri-portals.conf)，安装到 `~/.config/xdg-desktop-portal/niri-portals.conf`。
 
 | 接口 | 后端 | 用途 |
 |---|---|---|
+| FileChooser | GTK | 应用通过 Portal 打开或保存文件 |
 | Screenshot | wlr | Manggo 等应用请求桌面截图 |
-| ScreenCast | GNOME | niri 屏幕共享、录屏 |
+| ScreenCast | GNOME | 屏幕共享与录屏，含单窗口共享 |
 | Access | GTK | 桌面访问授权对话框 |
 | Notification | GTK | 桌面通知 |
 
 原配置把 Screenshot 和 Access 交给 GNOME，当前 niri 会话因此出现 `Unknown method 'InteractiveScreenshot'`、`Failed to show access dialog`，Manggo 提示“桌面拒绝了截图请求，或截图失败”。修复后 Screenshot 使用 wlr、Access 使用 GTK，屏幕共享仍使用 GNOME。
 
-修改路由后，在当前桌面会话执行：
+Portal 前端在启动时读取路由，下次登录 niri 时生效。要在当前会话加载，先结束进行中的屏幕共享和其他 Portal 请求，再重启前端。
 
 ```sh
 systemctl --user restart xdg-desktop-portal.service
