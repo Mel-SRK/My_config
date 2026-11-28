@@ -278,7 +278,6 @@ follow_focused_output = true
 
 [plugins]
 auto_update = "all"
-enabled = []
 
 [shell]
 avatar_path = "/home/srk/Pictures/头像.png"

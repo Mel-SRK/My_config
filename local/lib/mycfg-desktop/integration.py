@@ -1,0 +1,348 @@
+import configparser
+import json
+import os
+from pathlib import Path
+import re
+from shutil import which
+
+from storage import DISPLAY, PORTAL, Problem, diff, paired, read, revision, run, save_pair, write_if
+
+
+PORTAL_PREVIOUS = "portal-previous.json"
+PORTAL_PENDING = "portal-pending.json"
+PORTAL_INTERFACES = ("FileChooser", "ScreenCast")
+PREFIX = "org.freedesktop.impl.portal."
+PORTAL_BUS = "org.freedesktop.portal.Desktop"
+PORTAL_PATH = "/org/freedesktop/portal/desktop"
+MIME_TYPES = {"application/pdf": "PDF 文档", "image/png": "PNG 图片", "text/plain": "纯文本"}
+
+
+def ini(text):
+    parser = configparser.ConfigParser(interpolation=None, delimiters=("=",), default_section="")
+    parser.optionxform = str
+    parser.read_string(text)
+    return parser
+
+
+def set_key(text, section, key, value):
+    old = ini(text)
+    previous = old.get(section, key, fallback=None)
+    if previous == value:
+        return text
+    if previous is not None and "\n" in previous:
+        raise Problem(f"{key} 含多行参数，请从终端编辑")
+    lines = text.splitlines(keepends=True)
+    newline = "\r\n" if "\r\n" in text else "\n"
+    headers = [(index, match[1]) for index, line in enumerate(lines)
+               if (match := re.match(r"^\s*\[([^\]]+)\]", line))]
+    start = next((index for index, group in headers if group == section), None)
+    if start is None:
+        if old.has_section(section):
+            raise Problem(f"无法定位 {section}")
+        if lines and not text.endswith("\n"):
+            lines[-1] += newline
+        lines.extend((f"[{section}]{newline}", f"{key}={value}{newline}"))
+    else:
+        end = next((index for index, _ in headers if index > start), len(lines))
+        pattern = re.compile(rf"^(\s*{re.escape(key)}\s*=\s*)")
+        for index in range(start + 1, end):
+            if (match := pattern.match(lines[index].rstrip("\r\n"))) is not None:
+                ending = newline if lines[index].endswith("\n") else ""
+                lines[index] = f"{match[1]}{value}{ending}"
+                break
+        else:
+            index = end
+            if previous is not None:
+                raise Problem(f"无法定位 {section} 中的 {key}")
+            if not lines[index - 1].endswith("\n"):
+                lines[index - 1] += newline
+            lines.insert(index, f"{key}={value}{newline}")
+    candidate = "".join(lines)
+    check = ini(candidate)
+    if check.get(section, key) != value:
+        raise Problem(f"无法安全更新 {key}")
+    for group in old.sections():
+        if any(check.get(group, name, fallback=None) != item
+               for name, item in old.items(group) if (group, name) != (section, key)):
+            raise Problem(f"修改影响了 {group} 中的其他配置")
+    return candidate
+
+
+def available_portals():
+    root = Path(os.environ.get("XDG_DESKTOP_PORTAL_DIR", "/usr/share/xdg-desktop-portal/portals"))
+    providers = {interface: [] for interface in PORTAL_INTERFACES}
+    errors = []
+    for file in sorted(root.glob("*.portal")):
+        try:
+            descriptor = ini(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError, configparser.Error) as error:
+            errors.append(f"{file.name}：{error}")
+            continue
+        if not descriptor.get("portal", "DBusName", fallback=""):
+            continue
+        interfaces = descriptor.get("portal", "Interfaces", fallback="").split(";")
+        for interface in providers:
+            if PREFIX + interface in interfaces:
+                providers[interface].append(file.stem)
+    return providers, errors
+
+
+def configured_portal(text):
+    parsed = ini(text)
+    if not parsed.has_section("preferred"):
+        raise Problem("niri-portals.conf 缺少 [preferred]")
+    return parsed["preferred"]
+
+
+def settle_portal(workspace):
+    record = workspace.load(PORTAL_PENDING)
+    if record is None:
+        return None
+    if record["repo"] != str(workspace.repo):
+        raise Problem("未完成的 Portal 修改来自另一 My_config 工作区，请用原路径处理")
+    live, source, current, repo = paired(workspace, PORTAL)
+    before, after = record["before"], record["after"]
+    notice = None
+    if current == repo == after:
+        workspace.save(PORTAL_PREVIOUS, {
+            "repo": record["repo"], "before": before, "after": revision(after),
+        })
+    else:
+        for path, contents in ((live, current), (source, repo)):
+            if contents == after:
+                write_if(path, after, before)
+        notice = "已清理未完成的 Portal 修改"
+        if any(contents not in (before, after) for contents in (current, repo)):
+            notice += "，并发修改已保留，请检查维护页中的差异"
+    (workspace.state / PORTAL_PENDING).unlink()
+    return notice
+
+
+def portal_runtime(saved_ns):
+    def bus(*args):
+        return run("busctl", "--user", "--no-pager", "--auto-start=no", "--timeout=1s",
+                   *args, timeout=1.5).stdout.strip()
+
+    def daemon(method, name):
+        return bus("call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", method, "s", name)
+
+    result = {"running": None, "restart_since_save": None, "requests": None, "sessions": None, "casts": None}
+    try:
+        casts = json.loads(run("niri", "msg", "--json", "casts", timeout=2).stdout)
+        result["casts"] = len(casts) if isinstance(casts, list) else None
+    except (Problem, ValueError):
+        pass
+    try:
+        present = daemon("NameHasOwner", PORTAL_BUS)
+        if present == "b false":
+            return result | {"running": False, "restart_since_save": False}
+        match = re.fullmatch(r's "(:[0-9]+\.[0-9]+)"', daemon("GetNameOwner", PORTAL_BUS))
+        if not match:
+            return result
+        owner = match[1]
+        result["running"] = True
+        try:
+            paths = bus("--list", "tree", owner).splitlines()
+            result["requests"] = any(path.startswith(PORTAL_PATH + "/request/") for path in paths)
+            result["sessions"] = any(path.startswith(PORTAL_PATH + "/session/") for path in paths)
+        except Problem:
+            pass
+
+        pid = daemon("GetConnectionUnixProcessID", owner)
+        unit = bus("get-property", "org.freedesktop.systemd1",
+                   "/org/freedesktop/systemd1/unit/xdg_2ddesktop_2dportal_2eservice",
+                   "org.freedesktop.systemd1.Service", "ExecMainPID", "ExecMainStartTimestamp").splitlines()
+        started = next((line[2:] for line in unit if line.startswith("t ")), "0")
+        if pid.startswith("u ") and pid in unit and int(started):
+            result["restart_since_save"] = int(started) * 1000 >= saved_ns
+    except (Problem, ValueError):
+        pass  # These observations may be unavailable or stale. Saving always defers activation.
+    return result
+
+
+def portal_status(workspace):
+    providers, errors = available_portals()
+    with workspace.locked():
+        notice = settle_portal(workspace)
+        live, _, current, repo = paired(workspace, PORTAL)
+        chosen = configured_portal(current)
+        previous = workspace.load(PORTAL_PREVIOUS)
+        saved_ns = live.stat().st_mtime_ns
+    current_revision = revision(current)
+    saved_by_panel = bool(previous and previous["repo"] == str(workspace.repo)
+                          and previous["after"] == current_revision)
+    runtime = portal_runtime(saved_ns)
+    restarted = runtime["restart_since_save"]
+    return {
+        "interfaces": [
+            {"name": interface, "configured": chosen.get(PREFIX + interface, ""),
+             "available": providers[interface]}
+            for interface in PORTAL_INTERFACES
+        ],
+        "default": chosen.get("default", ""),
+        "revision": current_revision, "synced": current == repo,
+        "can_restore": saved_by_panel and current == repo,
+        "pending": restarted is False or (restarted is None and saved_by_panel),
+        "notice": notice,
+        "provider_errors": errors,
+        **runtime,
+    }
+
+
+def portal_change(workspace, args, restore=False):
+    with workspace.locked():
+        settle_portal(workspace)
+        live, source, before, _ = paired(workspace, PORTAL, args.revision)
+        configured_portal(before)
+        if restore:
+            previous = workspace.load(PORTAL_PREVIOUS)
+            if not previous or previous["repo"] != str(workspace.repo) or previous["after"] != args.revision:
+                raise Problem("Portal 当前版本没有可安全恢复的上一份")
+            after = previous["before"]
+            configured_portal(after)
+        else:
+            providers, _ = available_portals()
+            if args.backend not in providers[args.interface]:
+                raise Problem(f"{args.backend} 未安装或未声明 {args.interface}")
+            after = set_key(before, "preferred", PREFIX + args.interface, args.backend + ";")
+        if after == before:
+            raise Problem("Portal 路由没有变化")
+        workspace.save(PORTAL_PENDING, {
+            "repo": str(workspace.repo), "before": before, "after": after,
+        })
+        try:
+            save_pair(live, source, before, after)
+        except (OSError, ValueError, Problem) as error:
+            try:
+                settle_portal(workspace)
+            except (OSError, ValueError, Problem) as recovery:
+                raise Problem(f"{error}；回退记录：{workspace.state / PORTAL_PENDING}；{recovery}") from error
+            raise
+        notice = settle_portal(workspace)
+        if notice:
+            raise Problem(notice)
+        return {"pending": True, "message": "配置已保存，待 Portal 前端下次启动，应用交互待验证"}
+
+
+def mime_file(workspace):
+    location = Path(os.environ.get("XDG_CONFIG_HOME") or workspace.home / ".config")
+    for desktop in os.environ.get("XDG_CURRENT_DESKTOP", "niri").lower().split(":"):
+        if re.fullmatch(r"[a-z0-9_-]+", desktop):
+            scoped = location / f"{desktop}-mimeapps.list"
+            if scoped.exists():
+                return scoped
+    return location / "mimeapps.list"
+
+
+def mime_apps(workspace):
+    matches = {mime: {} for mime in MIME_TYPES}
+    data = Path(os.environ.get("XDG_DATA_HOME") or workspace.home / ".local/share")
+    directories = [data, *(Path(part) for part in
+                            (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if part)]
+    seen = set()
+    for directory in directories:
+        applications = directory / "applications"
+        for file in sorted(applications.rglob("*.desktop")):
+            app_id = str(file.relative_to(applications)).replace("/", "-")
+            if app_id in seen or not re.fullmatch(r"[\w.+-]+\.desktop", app_id):
+                continue
+            seen.add(app_id)
+            try:
+                metadata = ini(file.read_text(encoding="utf-8"))["Desktop Entry"]
+                if metadata.get("Type") != "Application" or metadata.get("Hidden") == "true":
+                    continue
+                if metadata.get("TryExec") and not which(metadata["TryExec"]):
+                    continue
+                name = metadata.get("Name[zh_CN]", metadata.get("Name", app_id))
+                types = set(metadata.get("MimeType", "").split(";"))
+                for mime in types & MIME_TYPES.keys():
+                    matches[mime][app_id] = name
+            except (OSError, ValueError, configparser.Error, KeyError):
+                continue
+    return matches
+
+
+def mime_default(mime):
+    return run("xdg-mime", "query", "default", mime).stdout.strip()
+
+
+def mime_status(workspace):
+    target = mime_file(workspace)
+    text = read(target, missing=True)
+    if text is not None:
+        ini(text)
+    options = mime_apps(workspace)
+    return {
+        "revision": f"{target.name}:{revision(text)}",
+        "types": [
+            {"name": mime, "label": label, "current": mime_default(mime),
+             "available": [{"id": app, "label": name} for app, name in options[mime].items()]}
+            for mime, label in MIME_TYPES.items()
+        ],
+    }
+
+
+def mime_change(workspace, args):
+    if args.app not in mime_apps(workspace)[args.mime]:
+        raise Problem("该程序未安装或未声明支持此文件类型")
+    with workspace.locked():
+        target = mime_file(workspace)
+        before = read(target, missing=True)
+        if f"{target.name}:{revision(before)}" != args.revision:
+            raise Problem("默认应用文件有新的修改，请刷新")
+        current = mime_default(args.mime)
+        if current == args.app:
+            return {"message": "此程序已经是默认应用"}
+        existing = ini(before or "").get("Default Applications", args.mime, fallback="")
+        fallbacks = [app for app in dict.fromkeys([*existing.split(";"), current]) if app and app != args.app]
+        after = set_key(before or "", "Default Applications", args.mime,
+                        ";".join([args.app, *fallbacks]) + ";")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        write_if(target, before, after)
+        try:
+            if mime_default(args.mime) != args.app:
+                raise Problem("另一个 MIME 配置覆盖了此选择")
+        except (OSError, ValueError, Problem):
+            write_if(target, after, before)
+            raise
+        return {"message": f"当前默认应用已验证为 {args.app}"}
+
+
+def maintenance(workspace):
+    checks = [
+        ("同步检查", ("tools/check-sync.sh",)),
+        ("软件包", ("tool/mycfg-pkgs", "check")),
+        ("迁移", ("tool/mycfg-migrate", "list")),
+    ]
+    workspace.paths(DISPLAY)
+    result = []
+    for label, (script, *args) in checks:
+        try:
+            proc = run(str(workspace.repo / script), *args, check=False)
+            code, out, error = proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+            state = "ok" if code == 0 and not error else "error"
+            if label == "迁移" and not error:
+                if code == 3 and not out:
+                    state, out = "ok", "没有待迁移项"
+                elif code == 0 and out:
+                    state = "attention"
+            if code == 1 and not error:
+                if (label == "同步检查" and re.search(r"^一致 \d+ / 有差异 \d+ / 实机缺失 \d+$", out, re.M)
+                        or label == "软件包" and re.search(r"^包：缺 [1-9]\d*，", out, re.M)):
+                    state = "attention"
+            if label == "同步检查":
+                out = "\n".join(line for line in out.splitlines() if not line.startswith("same "))
+            text = "\n".join(filter(None, (out, error)))
+            if state == "error" and not text:
+                text = f"{script} 退出 {code}"
+            result.append(dict(name=label, state=state, code=code, text=text))
+        except Problem as error:
+            result.append(dict(name=label, state="error", text=str(error)))
+    for name in (DISPLAY, PORTAL):
+        try:
+            _, _, live, source = paired(workspace, name)
+            if live != source:
+                result.append(dict(name=name, state="attention", text=diff(live, source, name)))
+        except (OSError, ValueError, Problem) as error:
+            result.append(dict(name=name, state="error", text=str(error)))
+    return {"checks": result}

@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""A private fake display session and a one-shot scheduler for the CLI tests."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+fixture = Path(os.environ["MYCFG_DESKTOP_FIXTURE"])
+name = Path(sys.argv[0]).name
+args = sys.argv[1:]
+
+if name == "systemd-run" and args[:1] == ["wait"]:
+    time.sleep(int(args[1]))
+    sys.exit(subprocess.call(args[2:]))
+
+with (fixture / "commands").open("a") as stream:
+    print(name, *args, file=stream)
+
+if name == "systemd-run":
+    if (fixture / "timer-failure").exists():
+        sys.exit("timer rejected")
+    limit = next(arg.split("=", 1)[1][:-1] for arg in args if arg.startswith("--on-active="))
+    options, command = args[:args.index("--")], args[args.index("--") + 1:]
+    env = dict(os.environ)
+    for option in options:
+        if option.startswith("--setenv="):
+            key, value = option.removeprefix("--setenv=").split("=", 1)
+            env[key] = value
+    with (fixture / "timer.log").open("a") as stream:
+        subprocess.Popen([sys.executable, __file__, "wait", limit, *command], env=env,
+                         stdin=subprocess.DEVNULL, stdout=stream, stderr=stream, start_new_session=True)
+elif name == "niri":
+    if args == ["msg", "--json", "outputs"]:
+        print((fixture / "outputs.json").read_text())
+    elif args == ["msg", "--json", "casts"]:
+        print('[{"session_id":1}]')
+    else:
+        sys.exit("unexpected niri request")
+elif name == "kanshictl":
+    state = fixture / "outputs.json"
+    outputs = json.loads(state.read_text())
+    profile = {"eDP-1": "mobile", "DP-1": "docked-dp1", "DP-2": "docked-dp2"}
+    active = profile[next((name for name in outputs if name != "eDP-1"), "eDP-1")]
+    if args == ["status"]:
+        print("Current profile:", active)
+    elif args == ["reload"]:
+        failure = fixture / "reload-failure"
+        if failure.exists():
+            failure.unlink()
+            sys.exit("reload rejected")
+        ignored = fixture / "reload-ignored"
+        if ignored.exists():
+            ignored.unlink()
+            sys.exit(0)
+        shifted = fixture / "scale-shifted"
+        shift = 1 / 120 if shifted.exists() else 0
+        shifted.unlink(missing_ok=True)
+        sys.path.insert(0, str(Path.home() / ".local/lib/mycfg-desktop"))
+        from kanshi_config import KanshiConfig, logical_scale
+        config = KanshiConfig((Path.home() / ".config/kanshi/config").read_text())
+        for name, output in outputs.items():
+            value = config.effective(active, name)
+            mode = next(index for index, entry in enumerate(output["modes"])
+                        if entry["refresh_rate"] == value["refresh"])
+            output["current_mode"] = mode if value["enabled"] else None
+            output["logical"] = {"x": value["x"], "y": value["y"], "scale": logical_scale(value["scale"]) + shift,
+                                 "transform": "Normal"} if value["enabled"] else None
+            if value["vrr"] is not None:
+                output["vrr_enabled"] = value["vrr"] and value["enabled"]
+        staged = state.with_suffix(".next")
+        staged.write_text(json.dumps(outputs))
+        staged.replace(state)
+    else:
+        sys.exit("unexpected kanshi request")
+elif name == "busctl":
+    if "NameHasOwner" in args:
+        print("b false" if (fixture / "portal-stopped").exists() else "b true")
+    elif "GetNameOwner" in args:
+        print('s ":1.4"')
+    elif "GetConnectionUnixProcessID" in args:
+        print("u 2010")
+    elif "tree" in args:
+        assert args[-1] == ":1.4" and "--auto-start=no" in args
+        print("/org/freedesktop/portal/desktop/request/1_9/chooser")
+        print("/org/freedesktop/portal/desktop/session/1_5/cast")
+    elif "get-property" in args:
+        print("u 2010")
+        print("t", (fixture / "portal-start").read_text())
+    else:
+        sys.exit("unexpected D-Bus request")
+elif name == "pacman":
+    if (fixture / "pacman-failure").exists():
+        sys.exit("database unavailable")
+    if args in (["-Qq"], ["-Qen"]):
+        print("example-installed")
+    elif args != ["-Qem"]:
+        sys.exit("unexpected pacman request")
+else:
+    sys.exit(f"unexpected service request {name}")

@@ -1,0 +1,24 @@
+id = "mycfg/desktop"
+name = "桌面管理"
+version = "1.0.0"
+plugin_api = 52
+icon = "adjustments-horizontal"
+description = "管理显示档位、桌面集成与 My_config 检查"
+dependencies = ["python", "niri", "kanshi"]
+
+[[shortcut]]
+id = "open"
+name = "桌面管理"
+entry = "shortcut.luau"
+
+[[shortcut]]
+id = "caffeine"
+name = "防休眠 · 桌面管理"
+entry = "caffeine.luau"
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 650
+height = 600
+position = "center"

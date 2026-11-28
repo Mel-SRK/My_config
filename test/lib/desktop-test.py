@@ -1,0 +1,268 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+root = Path(sys.argv[1]).resolve()
+
+
+def passed(description):
+    print("ok", description, flush=True)
+
+
+def eventually(predicate):
+    deadline = time.monotonic() + 7
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.05)
+    raise AssertionError("detached rollback did not finish")
+
+
+def main(tmp):
+    home, repo, bin_dir = (tmp / name for name in ("home", "repo", "bin"))
+    for folder in (home, repo, bin_dir, tmp / "run", tmp / "files"):
+        folder.mkdir()
+    env = {
+        "HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin", "XDG_RUNTIME_DIR": str(tmp / "run"),
+        "TMPDIR": str(tmp), "XDG_DATA_HOME": str(home / ".local/share"), "XDG_DATA_DIRS": str(tmp / "files"),
+        "XDG_CONFIG_HOME": str(home / ".config"), "XDG_STATE_HOME": str(home / ".local/state"),
+        "XDG_CURRENT_DESKTOP": "niri", "MYCFG_DESKTOP_FIXTURE": str(tmp), "MYCONFIG_REPO": str(repo),
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={tmp}/run/no-bus", "WAYLAND_DISPLAY": "fake",
+        "NIRI_SOCKET": str(tmp / "run/no-niri"),
+        "XDG_DESKTOP_PORTAL_DIR": str(tmp / "portals"),
+    }
+    for name in ("niri", "kanshictl", "systemd-run", "systemctl", "busctl", "pacman"):
+        script = bin_dir / name
+        shutil.copyfile(root / "test/lib/desktop-mocks.py", script)
+        script.chmod(0o755)
+    subprocess.run([root / "install.sh", "--apply"], env=env, check=True, stdout=subprocess.DEVNULL)
+    destination = home / ".local/share/noctalia/plugins/mycfg-desktop"
+    assert (destination / "plugin.toml").read_bytes() == (root / "noctalia/plugins/mycfg-desktop/plugin.toml").read_bytes()
+    assert all((destination / script).exists() for script in ("panel.luau", "shortcut.luau", "caffeine.luau"))
+    with (home / ".config/noctalia/config.toml").open("rb") as stream:
+        shell_config = tomllib.load(stream)
+    assert shell_config["plugins"]["enabled"] == ["mycfg/desktop"]
+    assert [item["type"] for item in shell_config["control_center"]["shortcuts"]] == [
+        "wifi", "bluetooth", "mycfg/desktop:caffeine", "nightlight", "notification", "power_profile",
+    ]
+    executable = home / ".local/bin/mycfg-desktop"
+    assert os.access(executable, os.X_OK) and (home / ".local/lib/mycfg-desktop/display.py").is_file()
+    passed("正式安装入口在隔离 HOME 安装插件、可执行命令和实现")
+
+    display = home / ".config/kanshi/config"
+    portal = home / ".config/xdg-desktop-portal/niri-portals.conf"
+    display_repo = repo / "kanshi/config"
+    portal_repo = repo / "xdg-desktop-portal/niri-portals.conf"
+    for file in (display_repo, portal_repo):
+        file.parent.mkdir()
+        shutil.copyfile(root / file.relative_to(repo), file)
+    (repo / "MANIFEST.tsv").write_text(
+        "kanshi/config\t~/.config/kanshi/config\tuser\tdisplay\n"
+        "xdg-desktop-portal/niri-portals.conf\t~/.config/xdg-desktop-portal/niri-portals.conf\tuser\tportal\n"
+    )
+    for file in ("tools/check-sync.sh", "tool/mycfg-pkgs", "tool/mycfg-migrate"):
+        target = repo / file
+        target.parent.mkdir(exist_ok=True)
+        shutil.copy2(root / file, target)
+    (repo / "packages").mkdir()
+    (repo / "migrations").mkdir()
+    (repo / "packages/official.txt").write_text("example-installed\n")
+    base_display, base_portal = display.read_text(), portal.read_text()
+    mode = lambda hertz: dict(width=2240, height=1400, refresh_rate=hertz)
+    output = {"eDP-1": {"modes": [mode(60002), mode(60000)], "current_mode": 0, "vrr_enabled": True,
+                        "logical": {"x": 0, "y": 0, "scale": 7 / 6, "transform": "Normal"}}}
+    (tmp / "outputs.json").write_text(json.dumps(output))
+    state = home / ".local/state/my_config/desktop"
+    pending = state / "display-pending.json"
+
+    def cli(*args, ok=True):
+        result = subprocess.run([executable, *args], env=env, text=True, capture_output=True, timeout=14)
+        payload = json.loads(result.stdout)
+        assert (result.returncode == 0) == ok and payload["ok"] == ok, (args, payload, result.stderr)
+        return payload
+
+    def visual(*args, ok=True):
+        current = cli("display-status")
+        return cli("display-apply", current["revision"], *args, "--seconds=3", ok=ok)
+
+    initial = cli("display-status")
+    assert initial["active"] == "mobile" and initial["outputs"][0]["current"] == mode(60002)
+    assert initial["outputs"][0]["vrr"] and len(initial["profiles"]) == 3
+    args = ("mobile", "eDP-1", "on", "60000", "1.25", "--position=0,10")
+    assert "至少" in visual("mobile", "eDP-1", "off", "60002", "1.166667", "--position=0,0", ok=False)["error"]
+    assert display.read_text() == base_display and not pending.exists()
+    passed("拒绝禁用档位最后一块屏幕，保持配置与定时器状态")
+
+    change = visual(*args)
+    assert "mode 2240x1400@60.000 scale 1.25 position 0,10" in display.read_text()
+    assert display_repo.read_text() == base_display and pending.is_file()
+    assert cli("display-status")["outputs"][0]["current"] == mode(60000)
+    cli("display-confirm", change["id"])
+    assert display_repo.read_text() == display.read_text() != base_display
+    kept = cli("display-status")
+    assert kept["can_restore"] and kept.get("pending") is None
+    revert = cli("display-restore", kept["revision"], "--seconds=3")
+    cli("display-confirm", revert["id"])
+    assert display.read_text() == display_repo.read_text() == base_display
+    passed("显示预览、实参验证、确认后同步与恢复上一份")
+
+    change = visual(*args)
+    cli("display-cancel", change["id"])
+    assert display.read_text() == display_repo.read_text() == base_display
+    change = visual(*args)
+    # Wait without polling the status command. Only the independent mock scheduler
+    # can trigger this rollback after the caller has already exited.
+    eventually(lambda: not pending.exists())
+    assert display.read_text() == display_repo.read_text() == base_display
+    assert cli("display-status")["notice"]["message"].startswith("确认超时")
+    change = visual(*args)
+    expired = json.loads(pending.read_text())
+    expired["deadline"] = time.time() - 1
+    pending.write_text(json.dumps(expired))
+    assert "确认超时" in cli("display-confirm", change["id"], ok=False)["error"]
+    assert display.read_text() == display_repo.read_text() == base_display
+    passed("取消和脱离调用方的到时定时器均恢复显示")
+
+    for file in ("timer-failure", "reload-failure", "reload-ignored", "scale-shifted"):
+        failure = tmp / file
+        failure.touch()
+        visual(*args, ok=False)
+        failure.unlink(missing_ok=True)
+        assert display.read_text() == display_repo.read_text() == base_display and not pending.exists()
+    passed("定时器失败、kanshi 拒绝、合成器未应用均保持或恢复原配置")
+
+    assert "已知模式" in visual("docked-dp2", "DP-2", "on", "144000", "1", "--position=0,0", ok=False)["error"]
+    change = visual("docked-dp2", "DP-2", "on", "200000", "1.1", "--position=0,0")
+    assert "等待对应外屏" in change["message"] and "output DP-2 enable scale 1.1" in display.read_text()
+    cli("display-cancel", change["id"])
+    assert display.read_text() == base_display
+    passed("离线 DP 档可保存已知模式，未知刷新率拒绝且原档位完整")
+
+    change = visual(*args)
+    repo_edit = base_display + "# repo concurrently edited\n"
+    display_repo.write_text(repo_edit)
+    cli("display-confirm", change["id"], ok=False)
+    assert display_repo.read_text() == repo_edit and display.read_text() == base_display
+    display_repo.write_text(base_display)
+    visual(*args)
+    live_edit = display.read_text() + "# live concurrently edited\n"
+    display.write_text(live_edit)
+    eventually(lambda: not pending.exists())
+    assert display.read_text() == live_edit and display_repo.read_text() == base_display
+    assert cli("display-status")["notice"]["error"] and list(state.glob("display-recovery-*.json"))
+    broken = base_display.replace("adaptive_sync", "invalid_directive")
+    display.write_text(broken)
+    display_repo.write_text(broken)
+    assert cli("display-status")["config_error"]
+    cli("display-apply", initial["revision"], *args, ok=False)
+    assert display.read_text() == display_repo.read_text() == broken
+    display.write_text(base_display)
+    display_repo.write_text(base_display)
+    passed("并发实机和仓库保存均被保留，损坏配置无法覆盖")
+
+    sys.path.insert(0, str(root / "local/lib/mycfg-desktop"))
+    from storage import Problem, exchange, write_if
+    race = tmp / "race"
+    race.write_text("original")
+    calls = []
+    def overlapping_swap(staged, target):
+        if not calls:
+            target.write_text("other editor")
+        calls.append(target)
+        return exchange(staged, target)
+    with patch("storage.exchange", overlapping_swap):
+        try:
+            write_if(race, "original", "candidate")
+        except Problem:
+            assert race.read_text() == "other editor"
+        else:
+            raise AssertionError("last-moment replacement should report a conflict")
+    passed("模拟比较后、交换前的竞态，保留抢先落地的修改")
+
+    descriptors = tmp / "portals"
+    descriptors.mkdir()
+    for name, interfaces in {"gtk": ("FileChooser",), "gnome": ("FileChooser", "ScreenCast"),
+                             "wlr": ("ScreenCast",)}.items():
+        qualified = ";".join(f"org.freedesktop.impl.portal.{item}" for item in interfaces)
+        (descriptors / f"{name}.portal").write_text(
+            f"[portal]\nDBusName=org.freedesktop.impl.portal.desktop.{name}\nInterfaces={qualified};\n"
+        )
+    (tmp / "portal-start").write_text(str(portal.stat().st_mtime_ns // 1000 - 100000000))
+    p = cli("portal-status")
+    assert p["casts"] == 1 and p["requests"] and p["sessions"] and p["pending"]
+    cli("portal-set", p["revision"], "FileChooser", "wlr", ok=False)
+    assert portal.read_text() == base_portal
+    assert "待 Portal" in cli("portal-set", p["revision"], "ScreenCast", "wlr")["message"]
+    p = cli("portal-status")
+    with_wlr = base_portal.replace("ScreenCast=gnome;", "ScreenCast=wlr;")
+    assert portal.read_text() == portal_repo.read_text() == with_wlr
+    cli("portal-set", p["revision"], "FileChooser", "gnome")
+    assert portal.read_text() == with_wlr.replace("FileChooser=gtk;", "FileChooser=gnome;")
+    cli("portal-restore", cli("portal-status")["revision"])
+    assert portal.read_text() == portal_repo.read_text() == with_wlr
+    (tmp / "portal-start").write_text(str(time.time_ns() // 1000 + 100000000))
+    restarted = cli("portal-status")
+    assert restarted["restart_since_save"] and not restarted["pending"]
+    assert "systemctl " not in (tmp / "commands").read_text()
+    (tmp / "portal-stopped").touch()
+    stopped = cli("portal-status")
+    assert stopped["running"] is False and stopped["restart_since_save"] is False and stopped["requests"] is None
+    passed("Portal 两个接口独立、回退保留其他键、活动共享时只保存待生效")
+
+    interrupted = state / "portal-pending.json"
+    partial = with_wlr.replace("FileChooser=gtk;", "FileChooser=gnome;")
+    interrupted.write_text(json.dumps({"repo": str(repo), "before": with_wlr, "after": partial}))
+    portal.write_text(partial)
+    other = with_wlr + "# user changed portal during save\n"
+    portal_repo.write_text(other)
+    assert "并发修改已保留" in cli("portal-status")["notice"]
+    assert portal.read_text() == with_wlr and portal_repo.read_text() == other and not interrupted.exists()
+    broken_portal = with_wlr + "[preferred]\n"
+    portal.write_text(broken_portal)
+    portal_repo.write_text(broken_portal)
+    cli("portal-set", p["revision"], "FileChooser", "gnome", ok=False)
+    assert portal.read_text() == portal_repo.read_text() == broken_portal
+    portal.write_text(with_wlr)
+    portal_repo.write_text(with_wlr)
+    passed("恢复中断的 Portal 写入并保留并发编辑，损坏配置无法覆盖")
+
+    applications = home / ".local/share/applications"
+    applications.mkdir(parents=True)
+    for name in ("old", "new"):
+        (applications / f"{name}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/true\nMimeType=text/plain;\n"
+        )
+    mime = home / ".config/mimeapps.list"
+    mime.write_text("[Default Applications]\ntext/plain=old.desktop;\napplication/zip=other.desktop;\n"
+                    "[Added Associations]\ntext/plain=external.desktop;\n")
+    m = cli("mime-status")
+    cli("mime-set", m["revision"], "text/plain", "new.desktop")
+    assert mime.read_text() == ("[Default Applications]\ntext/plain=new.desktop;old.desktop;\n"
+                                "application/zip=other.desktop;\n[Added Associations]\ntext/plain=external.desktop;\n")
+    assert cli("mime-status")["types"][-1]["current"] == "new.desktop"
+    passed("真实 xdg-mime 查询验证默认应用，保留原选择和未管理类型")
+
+    checks = cli("maintenance")["checks"]
+    assert all(check["state"] == "ok" for check in checks)
+    (repo / "packages/official.txt").write_text("example-missing\n")
+    (repo / "migrations/001-example.sh").write_text("exit 99\n")
+    display.write_text(base_display + "# drift\n")
+    checks = cli("maintenance")["checks"]
+    assert all(check["state"] == "attention" for check in checks)
+    assert "example-missing" in checks[1]["text"] and "001-example.sh" in checks[2]["text"]
+    assert "+# drift" in checks[3]["text"]
+    (tmp / "pacman-failure").touch()
+    assert cli("maintenance")["checks"][1]["state"] == "error"
+    passed("维护复用既有检查，区分缺包、漂移、待迁移和工具错误")
+
+
+with tempfile.TemporaryDirectory(prefix="mycfg-desktop-test.") as directory:
+    main(Path(directory))

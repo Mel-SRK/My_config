@@ -8,3 +8,25 @@ tint_intensity = 0.3
 [keybinds]
 down = ["Down", "Tab"]
 up = ["Up", "Shift+Tab", "ISO_Left_Tab", "Shift+ISO_Left_Tab"]
+
+[plugins]
+enabled = ["mycfg/desktop"]
+
+# 5.6 的主页最多显示六个快捷项。防休眠仍用左键切换，右键打开桌面管理。
+[[control_center.shortcuts]]
+type = "wifi"
+
+[[control_center.shortcuts]]
+type = "bluetooth"
+
+[[control_center.shortcuts]]
+type = "mycfg/desktop:caffeine"
+
+[[control_center.shortcuts]]
+type = "nightlight"
+
+[[control_center.shortcuts]]
+type = "notification"
+
+[[control_center.shortcuts]]
+type = "power_profile"
