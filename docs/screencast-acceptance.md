@@ -1,6 +1,12 @@
 # 屏幕共享验收与回退
 
-建议保留 `ScreenCast=gnome;` 作为默认，候选可用于单窗口和整屏试用。两种后端都通过了客机的 Firefox 对照。候选还通过了实机单窗口、eDP-1 直连收帧，以及独立 Portal 上的 DP-1 Firefox 收帧。生产前端切换和 DP-2 仍待验收，GNOME 仍声明虚拟来源。
+仓库默认 `ScreenCast=niri;gnome;`，供下一次 Portal 启动优先试用 `niri-screenshare`。两种后端都通过了客机的 Firefox 对照。候选还通过了实机单窗口、eDP-1 直连收帧，以及独立 Portal 上的物理 DP-1 Firefox 收帧。
+
+Portal 启动时按顺序查找声明 ScreenCast 的已安装 `.portal` 文件，未安装 `niri-screenshare` 时选 GNOME。这份优先列表只参与启动选路，运行时不自动切换后端。 [Portal 路由规则](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)
+
+候选只声明屏幕和窗口两类。需要虚拟来源时选择 GNOME。
+
+生产路由启用后仍需用常用应用验证选择、收帧和停止。物理 DP-2 未连接，实机 Firefox 经生产前端的共享和 Telegram 等应用的实际共享未验收。
 
 ## 隔离验收
 
@@ -51,7 +57,7 @@ Firefox 这轮只请求屏幕和窗口来源，浏览器对照期间相关进程
 
 1. 用 AUR `niri-screenshare 0.2.5-1` 打包。其 `PKGBUILD` 从上游 GitHub 取 x86_64 发行件，依赖 `xdg-desktop-portal`、`pipewire`、`niri`、`gtk4` 和 `libadwaita`。离线构建和提取包内二进制复验均通过，发行归档 SHA-256 为 `708814e710a9ce460498eaa54588f75f72b49b7ad10485181121258b0101834f`。 [AUR 打包源](https://github.com/archlinux/aur/blob/niri-screenshare/PKGBUILD) · [v0.2.5 发行件](https://github.com/pantarune/niri-screenshare/releases/tag/v0.2.5)
 2. 安装清单提供 `~/.config/systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf`，只为可选服务设置 `Environment=NIRI_SCREENSHARE_NO_PORTAL_CONFIG=1`。用 `systemctl --user daemon-reload` 让用户管理器在候选首次启动前读入覆盖。手动运行候选时也传入该变量，并使用默认的显式分享选择框。 [仓库中的覆盖文件](../systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf) · [候选的配置代码](https://github.com/pantarune/niri-screenshare/blob/v0.2.5/src/portal_config.rs)
-3. 试用时在桌面管理面板只切换 ScreenCast 到 `niri`，沿用 GTK 文件选择、wlr 截图和 `default=gnome;gtk;`。等已有 Portal 会话与请求结束后，让前端在下次登录时加载，再用常用应用确认接收画面和停止共享。 [桌面管理面板](desktop-panel.md) · [当前路由](../xdg-desktop-portal/niri-portals.conf)
-4. 回退时将 ScreenCast 选回 `gnome`，也可执行 `mycfg-desktop portal-set REVISION ScreenCast gnome`，其中 `REVISION` 来自 `portal-status`。以新启动前端后的实际选择框和接收画面复核。仅需整屏时，可另试 `wlr`，在 `xdg-desktop-portal-wlr/config` 的 `[screencast]` 中使用 `chooser_type=dmenu` 和 `chooser_cmd=noctalia dmenu -p '选择要共享的屏幕'`。 [wlr 选屏设置](https://man.archlinux.org/man/extra/xdg-desktop-portal-wlr/xdg-desktop-portal-wlr.5.en) · [Noctalia dmenu](https://docs.noctalia.dev/noctalia/v5.6.0/launcher/#dmenu-mode)
+3. 部署仓库的 `niri-portals.conf`，沿用 GTK 文件选择、wlr 截图和 `default=gnome;gtk;`。保留已有 Portal 会话，等前端自然重启或下次登录时加载，再用常用应用复验。 [当前路由](../xdg-desktop-portal/niri-portals.conf)
+4. 应用共享失败时，在桌面管理面板手工选回 `gnome` 并保存。也可执行 `mycfg-desktop portal-set REVISION ScreenCast gnome`，其中 `REVISION` 来自 `portal-status`。前端下次启动后，以实际选择框和接收画面复核。仅需整屏时，可另试 `wlr`，在 `xdg-desktop-portal-wlr/config` 的 `[screencast]` 中使用 `chooser_type=dmenu` 和 `chooser_cmd=noctalia dmenu -p '选择要共享的屏幕'`。 [桌面管理面板](desktop-panel.md) · [wlr 选屏设置](https://man.archlinux.org/man/extra/xdg-desktop-portal-wlr/xdg-desktop-portal-wlr.5.en) · [Noctalia dmenu](https://docs.noctalia.dev/noctalia/v5.6.0/launcher/#dmenu-mode)
 
 试用期间保留 GNOME 后端，当前已装的其他后端没有声明 GNOME 提供的 Background、Clipboard、GlobalShortcuts、InputCapture、RemoteDesktop、USB 和 Wallpaper。将来若要卸载 GNOME 后端，先用 `sudo pacman -D --asexplicit nautilus` 保留作为依赖安装的 Nautilus，并用 `pacman -Qi xdg-desktop-portal-gnome nautilus` 和 `pactree -r xdg-desktop-portal-gnome` 核对相依包及其 `xdg-desktop-portal-impl` 需求。

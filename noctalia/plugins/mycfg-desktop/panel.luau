@@ -241,13 +241,14 @@ local function displayPage()
     return rows
 end
 
-local function choiceRow(key, options, configured, save, enabled)
+local function choiceRow(key, options, configured, save, enabled, preferred)
     if #options == 0 then return detail("没有可选择的已安装项目") end
     local index = choices[key] or 1
+    local selected = preferred or configured
     local labels = {}
     for i, item in ipairs(options) do
         table.insert(labels, item.label)
-        if not choices[key] and configured == item.id then index = i end
+        if not choices[key] and selected == item.id then index = i end
     end
     return ui.row({ gap = 8, align = "center" }, {
         select(labels, index, function(value) choices[key] = value; render() end, enabled, 270),
@@ -292,10 +293,19 @@ local function integrationPage()
             local label = (name == "FileChooser" and "文件选择器" or "屏幕共享") .. " · " .. name
             local configured = item.configured ~= "" and item.configured or ("跟随 " .. portal.default)
             local children = { heading(label), detail("配置顺序  " .. configured) }
-            if name == "ScreenCast" then table.insert(children, detail("wlr 仅整屏。GNOME 支持单窗口。")) end
-            table.insert(children, choiceRow(name, opts, item.configured:match("^([^;]+);?$"), function(value)
+            if name == "ScreenCast" then
+                table.insert(children, detail("niri 和 GNOME 支持单窗口。wlr 仅整屏。GNOME 还声明虚拟来源。"))
+            end
+            local preferred
+            for id in item.configured:gmatch("[^;]+") do
+                if table.find(item.available, id) then
+                    preferred = id
+                    break
+                end
+            end
+            table.insert(children, choiceRow(name, opts, item.configured:match("^([^;]+)"), function(value)
                 perform({ "portal-set", portal.revision, name, value })
-            end, busy == 0 and portal.synced))
+            end, busy == 0 and portal.synced, preferred))
             table.insert(rows, card(children))
         end
         table.insert(rows, ui.row({ gap = 8 }, {

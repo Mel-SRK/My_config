@@ -264,7 +264,7 @@ def main(tmp):
     descriptors = tmp / "portals"
     descriptors.mkdir()
     for name, interfaces in {"gtk": ("FileChooser",), "gnome": ("FileChooser", "ScreenCast"),
-                             "wlr": ("ScreenCast",)}.items():
+                             "niri": ("ScreenCast",), "wlr": ("ScreenCast",)}.items():
         qualified = ";".join(f"org.freedesktop.impl.portal.{item}" for item in interfaces)
         (descriptors / f"{name}.portal").write_text(
             f"[portal]\nDBusName=org.freedesktop.impl.portal.desktop.{name}\nInterfaces={qualified};\n"
@@ -272,11 +272,23 @@ def main(tmp):
     (tmp / "portal-start").write_text(str(portal.stat().st_mtime_ns // 1000 - 100000000))
     p = cli("portal-status")
     assert p["casts"] == 1 and p["requests"] and p["sessions"] and p["pending"]
+    screen = next(item for item in p["interfaces"] if item["name"] == "ScreenCast")
+    assert screen["configured"] == "niri;gnome;" and screen["available"] == ["gnome", "niri", "wlr"]
+    (descriptors / "niri.portal").unlink()
+    missing = next(item for item in cli("portal-status")["interfaces"] if item["name"] == "ScreenCast")
+    assert missing["configured"] == "niri;gnome;" and missing["available"] == ["gnome", "wlr"]
+    cli("portal-set", p["revision"], "ScreenCast", "niri", ok=False)
+    assert portal.read_text() == base_portal
     cli("portal-set", p["revision"], "FileChooser", "wlr", ok=False)
     assert portal.read_text() == base_portal
+    cli("portal-set", p["revision"], "ScreenCast", "gnome")
+    with_gnome = base_portal.replace("ScreenCast=niri;gnome;", "ScreenCast=gnome;")
+    assert portal.read_text() == portal_repo.read_text() == with_gnome
+    cli("portal-restore", cli("portal-status")["revision"])
+    assert portal.read_text() == portal_repo.read_text() == base_portal
     assert "待 Portal" in cli("portal-set", p["revision"], "ScreenCast", "wlr")["message"]
     p = cli("portal-status")
-    with_wlr = base_portal.replace("ScreenCast=gnome;", "ScreenCast=wlr;")
+    with_wlr = base_portal.replace("ScreenCast=niri;gnome;", "ScreenCast=wlr;")
     assert portal.read_text() == portal_repo.read_text() == with_wlr
     cli("portal-set", p["revision"], "FileChooser", "gnome")
     assert portal.read_text() == with_wlr.replace("FileChooser=gtk;", "FileChooser=gnome;")
