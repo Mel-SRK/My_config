@@ -1,5 +1,6 @@
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import subprocess
@@ -169,7 +170,7 @@ def main(tmp):
 
     initial = cli("display-status")
     assert initial["active"] == "mobile" and initial["outputs"][0]["current"] == mode(60002)
-    assert initial["outputs"][0]["vrr"] and len(initial["profiles"]) == 3
+    assert initial["outputs"][0]["vrr"] and len(initial["profiles"]) == 5
     args = ("mobile", "eDP-1", "on", "60000", "1.25", "--position=0,10")
     assert "至少" in visual("mobile", "eDP-1", "off", "60002", "1.166667", "--position=0,0", ok=False)["error"]
     assert display.read_text() == base_display and not pending.exists()
@@ -241,6 +242,73 @@ def main(tmp):
     display.write_text(base_display)
     display_repo.write_text(base_display)
     passed("并发实机和仓库保存均被保留，损坏配置无法覆盖")
+
+    outputs_path = tmp / "outputs.json"
+    previous = state / "display-previous.json"
+    commands = tmp / "commands"
+
+    def reload_outputs(outputs):
+        outputs_path.write_text(json.dumps(outputs))
+        subprocess.run([bin_dir / "kanshictl", "reload"], env=env, check=True)
+
+    external = {"modes": [dict(width=2560, height=1440, refresh_rate=200000)]}
+    reload_outputs(output | {"DP-1": external})
+    commands.write_text("")
+    files = display.stat(), display_repo.stat()
+    cycle = cli("display-cycle")
+    assert (cycle["previous"], cycle["active"], cycle["changed"]) == ("docked-dp1", "docked-dp1-dual", True)
+    assert [command for command in commands.read_text().splitlines() if command.startswith("kanshictl switch ")] == [
+        "kanshictl switch docked-dp1-dual",
+    ]
+    status = cli("display-status")
+    assert status["can_restore"] and "pending" not in status
+    assert not pending.exists() and status["active"] == "docked-dp1-dual"
+    assert next(item for item in status["outputs"] if item["name"] == "eDP-1")["logical"]["x"] == 2560
+    assert cli("display-cycle")["active"] == "docked-dp1"
+    assert [path.stat().st_ino for path in (display, display_repo)] == [item.st_ino for item in files]
+    assert display.read_text() == display_repo.read_text() == base_display
+    passed("DP-1 按文件顺序在外接屏和双屏之间循环，跳过缺失的 DP-2，保持两个配置文件")
+
+    cli("display-restore", status["revision"], "--seconds=3")
+    assert cli("display-status")["active"] == "docked-dp1-dual"
+    assert "待确认" in cli("display-cycle", ok=False)["error"]
+    eventually(lambda: not pending.exists())
+    assert cli("display-status")["active"] == "docked-dp1"
+    assert cli("display-status")["notice"]["message"].startswith("确认超时")
+    restore = cli("display-restore", status["revision"], "--seconds=3")
+    cli("display-confirm", restore["id"])
+    assert cli("display-status")["active"] == "docked-dp1-dual"
+    inactive = visual("docked-dp1", "DP-1", "on", "200000", "1.1", "--position=0,0")
+    assert "切换到该档位时生效" in inactive["message"] and cli("display-status")["active"] == "docked-dp1-dual"
+    cli("display-cancel", inactive["id"])
+    edited = visual("docked-dp1-dual", "eDP-1", "on", "60002", "1.25", "--position=2560,0")
+    assert cli("display-status")["active"] == "docked-dp1-dual"
+    cli("display-cancel", edited["id"])
+    assert cli("display-status")["active"] == "docked-dp1-dual"
+    passed("恢复上一份使用原有确认与超时回退，正在预览时挡住快捷键，编辑和取消保留手选档位")
+
+    saved = previous.read_bytes()
+    for marker in ("timer-failure", "switch-failure", "switch-ignored", "scale-shifted"):
+        failure = tmp / marker
+        failure.touch()
+        cli("display-cycle", ok=False)
+        failure.unlink(missing_ok=True)
+        assert cli("display-status")["active"] == "docked-dp1-dual" and not pending.exists()
+        assert previous.read_bytes() == saved and display.read_text() == display_repo.read_text() == base_display
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        changes = list(pool.map(lambda _: cli("display-cycle")["active"], range(2)))
+    assert set(changes) == {"docked-dp1-dual", "docked-dp1"} and cli("display-status")["active"] == "docked-dp1-dual"
+    passed("显示切换串行执行，定时器或后端失败保留原档位和恢复记录")
+
+    reload_outputs(output)
+    assert cli("display-cycle")["changed"] is False and not cli("display-status")["can_restore"]
+    outputs_path.write_text(json.dumps(output | {"DP-3": external}))
+    assert "没有可用" in cli("display-cycle", ok=False)["error"]
+    outputs_path.write_text(json.dumps({"eDP-1": output["eDP-1"] | {"modes": [mode(50000)]}}))
+    assert "没有可用" in cli("display-cycle", ok=False)["error"]
+    assert display.read_text() == display_repo.read_text() == base_display and not pending.exists()
+    reload_outputs(output)
+    passed("拔掉外接后只剩内屏，额外连接或无可用模式时拒绝切换")
 
     sys.path.insert(0, str(root / "local/lib/mycfg-desktop"))
     from storage import Problem, exchange, write_if

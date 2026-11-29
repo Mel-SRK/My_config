@@ -1,6 +1,7 @@
 from ctypes import c_float
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from itertools import combinations
 from math import floor
 import re
 import shlex
@@ -8,12 +9,12 @@ import shlex
 from storage import Problem
 
 
-TOPOLOGIES = {
+REQUIRED_PROFILES = {
     "mobile": {"eDP-1"},
     "docked-dp1": {"eDP-1", "DP-1"},
     "docked-dp2": {"eDP-1", "DP-2"},
 }
-CONNECTORS = set.union(*TOPOLOGIES.values())
+CONNECTORS = set.union(*REQUIRED_PROFILES.values())
 TRANSFORMS = {"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"}
 MODE = re.compile(r"([1-9][0-9]*)x([1-9][0-9]*)@([0-9]+(?:\.[0-9]{1,3})?)(?:Hz)?")
 POSITION = re.compile(r"(-?[0-9]+),(-?[0-9]+)")
@@ -135,8 +136,8 @@ class KanshiConfig:
                     profile = None
                 elif tokens[0] == "profile" and profile is None and len(tokens) == 3 and tokens[2] == "{":
                     profile = tokens[1]
-                    if profile not in TOPOLOGIES or profile in self.profiles:
-                        raise Problem(f"未知或重复档位 {profile}")
+                    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", profile) or profile in self.profiles:
+                        raise Problem(f"无效或重复档位 {profile}")
                     self.profiles[profile] = {}
                 elif tokens[0] == "output" and len(tokens) >= 2:
                     name, params = tokens[1], tokens[2:]
@@ -154,19 +155,23 @@ class KanshiConfig:
                 raise Problem(f"kanshi/config 第 {index + 1} 行：{error}") from error
         if block is not None or profile is not None:
             raise Problem("kanshi/config 有未关闭的块")
-        if self.profiles.keys() != TOPOLOGIES.keys():
+        if not REQUIRED_PROFILES.keys() <= self.profiles.keys():
             raise Problem("kanshi/config 需要保留三个现有档位")
         for name, outputs in self.profiles.items():
-            if outputs.keys() != TOPOLOGIES[name]:
+            if name in REQUIRED_PROFILES and outputs.keys() != REQUIRED_PROFILES[name]:
                 raise Problem(f"{name} 的连接器集合已改变")
             values = [self.effective(name, connector) for connector in outputs]
             areas = [self.area(value) for value in values if value["enabled"]]
             if not areas:
                 raise Problem(f"{name} 至少需要启用一块屏幕")
-            if len(areas) == 2:
-                (left, top, right, bottom), (left2, top2, right2, bottom2) = areas
+            for (left, top, right, bottom), (left2, top2, right2, bottom2) in combinations(areas, 2):
                 if max(left, left2) < min(right, right2) and max(top, top2) < min(bottom, bottom2):
-                    raise Problem(f"{name} 中两块屏幕的位置重叠")
+                    raise Problem(f"{name} 中的屏幕位置重叠")
+
+    def matching(self, outputs):
+        # kanshi switch requires every connected head to have a matching output,
+        # including connected heads disabled by the profile.
+        return [name for name, members in self.profiles.items() if members.keys() == outputs.keys()]
 
     @staticmethod
     def area(value):

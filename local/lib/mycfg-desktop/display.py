@@ -5,7 +5,7 @@ import sys
 import time
 from uuid import uuid4
 
-from kanshi_config import KanshiConfig, TOPOLOGIES, logical_scale
+from kanshi_config import KanshiConfig, logical_scale
 from storage import DISPLAY, Problem, paired, read, revision, run, write_if
 
 
@@ -13,6 +13,7 @@ PENDING = "display-pending.json"
 PREVIOUS = "display-previous.json"
 NOTICE = "display-notice.json"
 IPC_TIMEOUT = 2
+PREVIEW_SECONDS = 20
 
 
 def connected():
@@ -54,10 +55,12 @@ def show_outputs(outputs):
     return result
 
 
-def matching_profile(outputs):
-    for profile, names in TOPOLOGIES.items():
-        if outputs.keys() == names:
-            return profile
+def matching_profile(config, outputs, preferred=None):
+    matches = config.matching(outputs)
+    if preferred in matches:
+        return preferred
+    if matches:
+        return matches[0]
     raise Problem(f"当前连接的输出没有匹配档位（{', '.join(outputs) or '无输出'}）")
 
 
@@ -66,20 +69,28 @@ def mode_distance(config, profile, wanted, outputs):
     return min((abs(rate - wanted["refresh"]) for rate in rates), default=50)
 
 
-def check_modes(config, profile, outputs):
+def unavailable_modes(config, profile, outputs):
     for name in outputs:
         wanted = config.effective(profile, name)
         if wanted["enabled"] and mode_distance(config, profile, wanted, outputs) >= 50:
-            raise Problem(f"{profile} 中 {name} 的模式目前不可用")
+            yield name
 
 
-def verify(config):
+def check_modes(config, profile, outputs):
+    missing = list(unavailable_modes(config, profile, outputs))
+    if missing:
+        raise Problem(f"{profile} 中 {', '.join(missing)} 的模式目前不可用")
+
+
+def verify(config, target=None):
     # kanshi's protocol success alone does not mean that Niri applied the requested mode.
     deadline = time.monotonic() + 1.5
     while True:
         outputs = connected()
-        profile = matching_profile(outputs)
         current = active_profile()
+        profile = matching_profile(config, outputs, target or current)
+        if target is not None and target != profile:
+            raise Problem(f"{target} 与当前连接不匹配")
         mismatches = [] if current == profile else [f"kanshi 当前档位是 {current}"]
         for live in show_outputs(outputs):
             wanted = config.effective(profile, live["name"])
@@ -107,17 +118,33 @@ def verify(config):
         time.sleep(0.1)
 
 
-def reload_display(config):
+def switch_display(config, profile):
+    run("kanshictl", "switch", profile, timeout=IPC_TIMEOUT)
+    return verify(config, profile)
+
+
+def reload_display(config, preferred=None):
     run("kanshictl", "reload", timeout=IPC_TIMEOUT)
+    if preferred is not None and preferred in config.matching(connected()) and active_profile() != preferred:
+        return switch_display(config, preferred)
     return verify(config)
 
 
 def backup(workspace, record):
-    workspace.save(PREVIOUS, {
+    previous = {
         "repo": record["repo"],
         "before": record["before"],
         "after": revision(record["after"]),
-    })
+    }
+    if "after_profile" in record:
+        previous.update(before_profile=record["before_profile"], after_profile=record["after_profile"])
+    workspace.save(PREVIOUS, previous)
+
+
+def kept_message(record):
+    if "after_profile" in record:
+        return f"已切换显示档位至 {record['after_profile']}"
+    return "已保留显示设置并同步至 My_config"
 
 
 def finish(workspace, message, error=False):
@@ -138,8 +165,9 @@ def recover(workspace, record, reason):
                 if read(live, missing=True) == after:
                     # Confirmation finished both writes before its process exited.
                     backup(workspace, record)
-                    return finish(workspace, "已保留显示设置并同步至 My_config")
-                write_if(source, after, before)
+                    return finish(workspace, kept_message(record))
+                if before != after:
+                    write_if(source, after, before)
         except (OSError, ValueError, Problem) as error:
             conflicts.append(str(error))
     try:
@@ -152,9 +180,9 @@ def recover(workspace, record, reason):
         conflicts.append(str(error))
     else:
         try:
-            reload_display(KanshiConfig(before))
+            reload_display(KanshiConfig(before), record.get("before_profile"))
         except (OSError, ValueError, Problem) as error:
-            conflicts.append(f"已恢复文件，重新应用失败：{error}")
+            conflicts.append(f"重新应用之前的显示档位失败：{error}")
     if conflicts:
         recovery = f"display-recovery-{record['id']}.json"
         workspace.save(recovery, record)
@@ -162,6 +190,17 @@ def recover(workspace, record, reason):
         finish(workspace, message, error=True)
         raise Problem(message)
     return finish(workspace, f"{reason}。已恢复之前的显示设置")
+
+
+def restorable(previous, workspace, revision_id, config, outputs, active):
+    if not previous or previous["repo"] != str(workspace.repo) or previous["after"] != revision_id:
+        return False
+    if "after_profile" not in previous:
+        return True
+    target = previous["before_profile"]
+    return active == previous["after_profile"] and target in config.matching(outputs) and not any(
+        unavailable_modes(config, target, outputs)
+    )
 
 
 def status(workspace):
@@ -182,8 +221,6 @@ def status(workspace):
             outputs = connected()
             result["outputs"] = show_outputs(outputs)
             result["active"] = active_profile()
-            matching_profile(outputs)
-            result["usable"] = True
         except (Problem, ValueError) as error:
             result["runtime_error"] = str(error)
         try:
@@ -201,8 +238,15 @@ def status(workspace):
             result["revision"] = revision(current)
             result["synced"] = current == repo
             previous = workspace.load(PREVIOUS)
-            result["can_restore"] = bool(previous and previous["repo"] == str(workspace.repo)
-                                         and previous["after"] == result["revision"] and current == repo)
+            result["can_restore"] = result["synced"] and restorable(
+                previous, workspace, result["revision"], config, outputs, result.get("active")
+            )
+            if "runtime_error" not in result:
+                try:
+                    matching_profile(config, outputs)
+                    result["usable"] = True
+                except Problem as error:
+                    result["runtime_error"] = str(error)
         except (OSError, ValueError, Problem) as error:
             result["config_error"] = str(error)
     return result
@@ -220,6 +264,33 @@ def arm_timer(workspace, token, seconds):
         "--", sys.executable, str(workspace.entry), "_display-expire", token)
 
 
+def start_preview(workspace, live, before, wanted, seconds, current_profile, target=None):
+    after = "".join(wanted.lines)
+    token = uuid4().hex
+    record = dict(id=token, repo=str(workspace.repo), deadline=time.time() + seconds,
+                  before=before, after=after, before_profile=current_profile)
+    if target is not None:
+        record["after_profile"] = target
+    workspace.save(PENDING, record)
+    try:
+        arm_timer(workspace, token, seconds)
+    except (OSError, ValueError, Problem):
+        (workspace.state / PENDING).unlink(missing_ok=True)
+        raise
+    try:
+        write_if(live, before, after)
+        if target is None:
+            profile = reload_display(wanted, current_profile)
+        else:
+            profile = switch_display(wanted, target)
+        if time.time() >= record["deadline"]:
+            raise Problem("显示验证完成时确认时间已到")
+    except (OSError, ValueError, Problem) as error:
+        result = recover(workspace, record, f"应用显示设置失败：{error}")
+        raise Problem(result["message"]) from error
+    return record, profile
+
+
 def preview(workspace, args, restore=False):
     with workspace.locked():
         if workspace.load(PENDING):
@@ -227,47 +298,88 @@ def preview(workspace, args, restore=False):
         live, _, before, _ = paired(workspace, DISPLAY, args.revision)
         config = KanshiConfig(before)
         outputs = connected()
-        profile = matching_profile(outputs)
+        active = active_profile()
+        profile = matching_profile(config, outputs, active)
         if not any(item.get("current_mode") is not None for item in outputs.values()):
             raise Problem("当前没有已启用的输出")
         try:
             check_modes(config, profile, outputs)
         except Problem as error:
             raise Problem(f"当前配置无法用作回退：{error}") from error
+        target = None
         if restore:
             previous = workspace.load(PREVIOUS)
-            if not previous or previous["repo"] != str(workspace.repo) or previous["after"] != args.revision:
+            if not restorable(previous, workspace, args.revision, config, outputs, active):
                 raise Problem("当前版本没有可安全恢复的上一份")
             after = previous["before"]
+            if "before_profile" in previous:
+                target = previous["before_profile"]
+                verify(config, active)
         else:
             after = config.edited(args.profile, args.output, args.enabled == "on", args.refresh, args.scale,
                                   args.position, outputs)
         wanted = KanshiConfig(after)
-        if after == before:
+        if after == before and target is None:
             raise Problem("档位参数没有变化")
-        check_modes(wanted, profile, outputs)
-        token = uuid4().hex
-        record = dict(id=token, repo=str(workspace.repo), deadline=time.time() + args.seconds,
-                      before=before, after=after)
-        workspace.save(PENDING, record)
-        try:
-            arm_timer(workspace, token, args.seconds)
-        except (OSError, ValueError, Problem):
-            (workspace.state / PENDING).unlink(missing_ok=True)
-            raise
-        try:
-            write_if(live, before, after)
-            profile = reload_display(wanted)
-            if time.time() >= record["deadline"]:
-                raise Problem("显示验证完成时确认时间已到")
-        except (OSError, ValueError, Problem) as error:
-            result = recover(workspace, record, f"应用显示设置失败：{error}")
-            raise Problem(result["message"]) from error
+        check_modes(wanted, target or matching_profile(wanted, outputs, profile), outputs)
+        record, profile = start_preview(workspace, live, before, wanted, args.seconds, profile, target)
         message = "请确认当前屏幕可用"
         if not restore and args.profile != profile:
-            message = f"{args.profile} 等待对应外屏连接。当前 {profile} 可用，请确认保留"
+            if wanted.profiles[args.profile].keys() == wanted.profiles[profile].keys():
+                message = f"{args.profile} 的改动将在切换到该档位时生效。当前 {profile} 可用，请确认保留"
+            else:
+                message = f"{args.profile} 等待对应外屏连接。当前 {profile} 可用，请确认保留"
         workspace.save(NOTICE, {"message": message, "error": False})
-        return {"id": token, "deadline": record["deadline"], "message": message}
+        return {"id": record["id"], "deadline": record["deadline"], "message": message}
+
+
+def cycle(workspace):
+    with workspace.locked():
+        if workspace.load(PENDING):
+            raise Problem("已有待确认的显示修改，请先保留或回退")
+        live, _, before, source = paired(workspace, DISPLAY)
+        if before != source:
+            raise Problem(f"{DISPLAY} 与 My_config 有差异，请先在维护页核对两份改动")
+        config = KanshiConfig(before)
+        outputs = connected()
+        matches = config.matching(outputs)
+        usable = [name for name in matches if not any(unavailable_modes(config, name, outputs))]
+        if not usable:
+            raise Problem(f"当前没有可用的显示档位（已连接：{', '.join(outputs) or '无输出'}）")
+        current = active_profile()
+        if current not in usable:
+            raise Problem(f"当前档位 {current} 无法用作回退，请先检查显示设置")
+        verify(config, current)
+        if len(usable) == 1:
+            return {"active": current, "changed": False, "message": f"当前连接只有 {current} 可用"}
+        target = usable[(usable.index(current) + 1) % len(usable)]
+        record, profile = start_preview(workspace, live, before, config, PREVIEW_SECONDS, current, target)
+        return {"active": profile, "previous": current, "changed": True, **confirm(workspace, record)}
+
+
+def confirm(workspace, record):
+    live, source = workspace.paths(DISPLAY)
+    before, after = record["before"], record["after"]
+    try:
+        if read(live) != after or read(source) != before:
+            raise Problem("实机或 My_config 在确认期间有新的修改")
+        verify(KanshiConfig(after), record.get("after_profile"))
+        if time.time() >= record["deadline"]:
+            raise Problem("确认时间已到")
+        if read(live) != after or read(source) != before:
+            raise Problem("实机或 My_config 在确认期间有新的修改")
+        record["confirming"] = True
+        workspace.save(PENDING, record)
+        if before != after:
+            write_if(source, before, after)
+            if read(live) != after:
+                write_if(source, after, before)
+                raise Problem("实机在同步期间有新的修改")
+    except (OSError, ValueError, Problem) as error:
+        result = recover(workspace, record, f"无法确认：{error}")
+        raise Problem(result["message"]) from error
+    backup(workspace, record)
+    return finish(workspace, kept_message(record))
 
 
 def resolve(workspace, token, action):
@@ -284,24 +396,4 @@ def resolve(workspace, token, action):
         if time.time() >= record["deadline"]:
             result = recover(workspace, record, "确认超时")
             raise Problem(result["message"])
-        live, source = workspace.paths(DISPLAY)
-        before, after = record["before"], record["after"]
-        try:
-            if read(live) != after or read(source) != before:
-                raise Problem("实机或 My_config 在确认期间有新的修改")
-            verify(KanshiConfig(after))
-            if time.time() >= record["deadline"]:
-                raise Problem("确认时间已到")
-            if read(live) != after:
-                raise Problem("实机在确认期间有新的修改")
-            record["confirming"] = True
-            workspace.save(PENDING, record)
-            write_if(source, before, after)
-            if read(live) != after:
-                write_if(source, after, before)
-                raise Problem("实机在同步期间有新的修改")
-        except (OSError, ValueError, Problem) as error:
-            result = recover(workspace, record, f"无法确认：{error}")
-            raise Problem(result["message"]) from error
-        backup(workspace, record)
-        return finish(workspace, "已保留显示设置并同步至 My_config")
+        return confirm(workspace, record)

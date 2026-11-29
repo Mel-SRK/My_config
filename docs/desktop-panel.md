@@ -4,7 +4,7 @@
 
 ## 安装和启用
 
-新安装先审核 `./install.sh` 的计划，然后运行 `./install.sh --apply`。清单会安装本地插件、顶栏配置和 `~/.local/bin/mycfg-desktop`。点击顶栏左端的「桌面管理」打开居中的独立面板。用 Escape、面板右上角的关闭按钮或点击外部关闭。控制中心的防休眠项使用 Noctalia 自带的开关和状态显示。 [Omarchy 顶栏与面板](https://omarchy.org/manual/the-top-bar/) · [Noctalia 5.6 插件面板](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/declarative-ui/#panel---declarative-panel-ui)
+新安装先审核 `./install.sh` 的计划，然后运行 `./install.sh --apply`。清单会安装本地插件、顶栏配置和 `~/.local/bin/mycfg-desktop`。顶栏左端的「桌面管理」入口会显示活动档位，例如「显示 · 外接 DP-1」。点击入口打开居中的独立面板。用 Escape、面板右上角的关闭按钮或点击外部关闭。控制中心的防休眠项使用 Noctalia 自带的开关和状态显示。 [Omarchy 顶栏与面板](https://omarchy.org/manual/the-top-bar/) · [Noctalia 5.6 插件面板](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/declarative-ui/#panel---declarative-panel-ui)
 
 ### 已有图形会话
 
@@ -56,11 +56,26 @@ fi
 - **桌面集成**显示 niri 的 Portal 配置顺序，预选顺序中已安装的第一个后端。文件选择与屏幕共享分别保存，单项保存会替换该接口的顺序。保存后等 Portal 前端下次启动，正在使用的对话框或共享可以正常结束。面板提供可见的活动请求和共享线索。前端启动时间可用时，面板会显示它与配置写入的先后。实际交互由发起请求的应用验证。PDF、PNG 和纯文本的默认应用写入用户 MIME 配置，旧应用保留在回退顺序中。「主题设置」打开 Noctalia 自带设置。 [屏幕共享验收与回退](screencast-acceptance.md) · [Portal 路由规则](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)
 - **维护**运行现有同步、软件包和待迁移检查，显示漂移条目及显示、Portal 的文件差异。这里的回退入口会打开对应页，供你查看状态和确认回退。
 
+## 一键切换显示档位
+
+按 **Win+P**（Niri 的 `Mod+P`）或运行 `mycfg-desktop display-cycle`，按 `kanshi/config` 中的顺序切换到下一个可用档位，末尾会回到开头。档位必须覆盖当前连接的全部输出，包括连着但已关闭的内屏，并且启用的输出必须支持所配模式。Win+Shift+P 仍用于熄屏。
+
+| 当前连接 | 登录和热插拔默认档位 | Win+P 切换的另一个档位 |
+| --- | --- | --- |
+| 内屏和 DP-1 | `docked-dp1`，外屏独用 | `docked-dp1-dual`，外左内右 |
+| 内屏和 DP-2 | `docked-dp2`，外左内右 | `docked-dp2-external`，外屏独用 |
+| 只有内屏 | `mobile` | 只有 `mobile` 可用 |
+
+快捷键直接应用并核对 Niri 的实际参数。验证通过后自动保留，显示参数文件保持原样。验证失败或调用中断时沿用自动回退。要撤销最近一次切换，打开显示页并点「恢复上一份」，在 20 秒内确认。已有待确认的预览时，先保留或回退。没有适用档位时，命令返回错误，保留现有配置。顶栏每两秒查询一次 kanshi，只在显示的档位变化时更新文字。
+
+已有此插件的会话可只更新 `kanshi/config`、`niri/config.kdl`、`local/bin/mycfg-desktop`、`local/lib/mycfg-desktop/{display,kanshi_config}.py` 和 `noctalia/plugins/mycfg-desktop/launcher.luau`。安装路径见 `MANIFEST.tsv`。更新完毕后运行 `kanshictl reload` 让新增档位生效。Noctalia 会热更新 `launcher.luau`。 [Noctalia 5.6 插件热更新](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/workflow/)
+
 ## 终端和回退
 
 ```shell
 mycfg-desktop open integration       # display / integration / maintenance
 mycfg-desktop display-status
+mycfg-desktop display-cycle
 mycfg-desktop portal-status
 mycfg-desktop mime-status
 mycfg-desktop maintenance

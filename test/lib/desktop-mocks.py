@@ -43,16 +43,16 @@ elif name == "niri":
 elif name == "kanshictl":
     state = fixture / "outputs.json"
     outputs = json.loads(state.read_text())
-    profile = {"eDP-1": "mobile", "DP-1": "docked-dp1", "DP-2": "docked-dp2"}
-    active = profile[next((name for name in outputs if name != "eDP-1"), "eDP-1")]
+    active_file = fixture / "kanshi-active"
     if args == ["status"]:
-        print("Current profile:", active)
-    elif args == ["reload"]:
-        failure = fixture / "reload-failure"
+        print("Current profile:", active_file.read_text() if active_file.exists() else "mobile")
+    elif args == ["reload"] or (len(args) == 2 and args[0] == "switch"):
+        action = args[0]
+        failure = fixture / f"{action}-failure"
         if failure.exists():
             failure.unlink()
-            sys.exit("reload rejected")
-        ignored = fixture / "reload-ignored"
+            sys.exit(f"{action} rejected")
+        ignored = fixture / f"{action}-ignored"
         if ignored.exists():
             ignored.unlink()
             sys.exit(0)
@@ -62,11 +62,16 @@ elif name == "kanshictl":
         sys.path.insert(0, str(Path.home() / ".local/lib/mycfg-desktop"))
         from kanshi_config import KanshiConfig, logical_scale
         config = KanshiConfig((Path.home() / ".config/kanshi/config").read_text())
+        matches = config.matching(outputs)
+        active = next(iter(matches), None) if action == "reload" else args[1]
+        if active not in matches:
+            sys.exit("profile does not match connected outputs")
         for name, output in outputs.items():
             value = config.effective(active, name)
-            mode = next(index for index, entry in enumerate(output["modes"])
-                        if entry["refresh_rate"] == value["refresh"])
-            output["current_mode"] = mode if value["enabled"] else None
+            output["current_mode"] = None
+            if value["enabled"]:
+                output["current_mode"] = next(index for index, entry in enumerate(output["modes"])
+                                              if entry["refresh_rate"] == value["refresh"])
             output["logical"] = {"x": value["x"], "y": value["y"], "scale": logical_scale(value["scale"]) + shift,
                                  "transform": "Normal"} if value["enabled"] else None
             if value["vrr"] is not None:
@@ -74,6 +79,7 @@ elif name == "kanshictl":
         staged = state.with_suffix(".next")
         staged.write_text(json.dumps(outputs))
         staged.replace(state)
+        active_file.write_text(active)
     else:
         sys.exit("unexpected kanshi request")
 elif name == "busctl":

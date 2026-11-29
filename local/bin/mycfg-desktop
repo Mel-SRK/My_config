@@ -26,6 +26,7 @@ def arguments():
     commands = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
         ("display-status", "读取显示档位、当前输出和待确认状态"),
+        ("display-cycle", "直接切换到下一个适用的显示档位"),
         ("portal-status", "读取两项 Portal 路由及候选后端"),
         ("mime-status", "读取少量 MIME 默认应用及候选"),
         ("maintenance", "检查配置漂移、包清单和待迁移项"),
@@ -39,10 +40,10 @@ def arguments():
     cmd.add_argument("refresh", type=int, help="刷新率，单位 mHz")
     cmd.add_argument("scale")
     cmd.add_argument("--position", required=True, help="X,Y")
-    cmd.add_argument("--seconds", type=seconds, default=20)
+    cmd.add_argument("--seconds", type=seconds, default=display.PREVIEW_SECONDS)
     cmd = commands.add_parser("display-restore", help="预览上一份显示配置")
     cmd.add_argument("revision")
-    cmd.add_argument("--seconds", type=seconds, default=20)
+    cmd.add_argument("--seconds", type=seconds, default=display.PREVIEW_SECONDS)
     for action in ("display-confirm", "display-cancel", "_display-expire"):
         commands.add_parser(action).add_argument("id")
     cmd = commands.add_parser("portal-set", help="保存独立 Portal 路由，等待前端下次启动")
@@ -65,6 +66,7 @@ def main():
     workspace = Workspace(entry)
     handlers = {
         "display-status": lambda: display.status(workspace),
+        "display-cycle": lambda: display.cycle(workspace),
         "display-apply": lambda: display.preview(workspace, args),
         "display-restore": lambda: display.preview(workspace, args, restore=True),
         "display-confirm": lambda: display.resolve(workspace, args.id, "confirm"),

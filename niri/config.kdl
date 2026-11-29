@@ -355,6 +355,7 @@ binds {
     Mod+Shift+E { quit; }
     Ctrl+Alt+Delete { quit; }
 
+    Mod+P repeat=false hotkey-overlay-title="切换显示档位" { spawn-sh "exec ~/.local/bin/mycfg-desktop display-cycle"; }
     Mod+Shift+P { power-off-monitors; }
 }
 include "./noctalia.kdl"

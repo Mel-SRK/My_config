@@ -38,3 +38,14 @@ profile docked-dp2 {
 profile mobile {
     output eDP-1 enable
 }
+
+# 同连接条件的手动档位排在原档位之后，保留登录和热插拔的默认布局。
+profile docked-dp1-dual {
+    output DP-1 enable
+    output eDP-1 enable position 2560,0
+}
+
+profile docked-dp2-external {
+    output eDP-1 disable
+    output DP-2 enable
+}
