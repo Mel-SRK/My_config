@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tomllib
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local/lib/mycfg-desktop"))
+from storage import Problem, run
+
+
+START = "bar.default.start"
+SHORTCUTS = "control_center.shortcuts"
+ENTRANCE = "mycfg/desktop:launcher"
+OLD_SHORTCUT = "mycfg/desktop:caffeine"
+
+
+def value(text):
+    return tomllib.loads(f"value = {text}")["value"]
+
+
+def get(key):
+    return run("noctalia", "msg", "config-get", key).stdout.strip()
+
+
+def set_value(key, text):
+    run("noctalia", "msg", "config-set", key, text)
+    if value(get(key)) != value(text):
+        raise Problem(f"Noctalia 未应用 {key}")
+
+
+def shortcut_types(items):
+    if not isinstance(items, list) or any(not isinstance(item, dict) or item.keys() != {"type"}
+                                          or not isinstance(item["type"], str) for item in items):
+        raise Problem("控制中心快捷项格式与 Noctalia 5.6 不符")
+    return [item["type"] for item in items]
+
+
+def plan():
+    old_start, old_shortcuts = get(START), get(SHORTCUTS)
+    start = value(old_start)
+    if not isinstance(start, list) or not all(isinstance(item, str) for item in start):
+        raise Problem("Noctalia 顶栏起始区格式无效")
+    new_start = [ENTRANCE, *(item for item in start if item != ENTRANCE)]
+    types = shortcut_types(value(old_shortcuts))
+    new_types = [item for item in types if item != OLD_SHORTCUT]
+    if OLD_SHORTCUT in types and "caffeine" not in new_types:
+        new_types.insert(types.index(OLD_SHORTCUT), "caffeine")
+
+    changes = {}
+    if new_start != start:
+        changes[START] = [old_start, json.dumps(new_start, ensure_ascii=False)]
+    if new_types != types:
+        formatted = ", ".join(f"{{ type = {json.dumps(item, ensure_ascii=False)} }}" for item in new_types)
+        changes[SHORTCUTS] = [old_shortcuts, f"[{formatted}]"]
+    return changes
+
+
+def transition(changes):
+    for key, (before, after) in changes.items():
+        if value(get(key)) not in (value(before), value(after)):
+            raise Problem(f"{key} 已另行修改，保留当前值")
+
+    edited = []
+    try:
+        for key, (before, after) in changes.items():
+            current = value(get(key))
+            if current == value(after):
+                continue
+            if current != value(before):
+                raise Problem(f"{key} 在应用期间被修改")
+            edited.append((key, before, after))
+            set_value(key, after)
+    except (Problem, ValueError) as error:
+        incomplete = []
+        for key, before, after in reversed(edited):
+            try:
+                current = value(get(key))
+                if current == value(after):
+                    set_value(key, before)
+                elif current != value(before):
+                    incomplete.append(key)
+            except (Problem, ValueError):
+                incomplete.append(key)
+        if incomplete:
+            raise Problem(f"{error}。请用备份核对 {'、'.join(incomplete)}") from error
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description="合并 Noctalia 桌面管理入口的运行时设置")
+    parser.add_argument("action", choices=("apply", "restore"))
+    parser.add_argument("backup", type=Path)
+    args = parser.parse_args()
+
+    try:
+        if args.action == "apply":
+            changes = plan()
+            if not changes:
+                print("桌面管理入口已配置")
+                return 0
+            fd = os.open(args.backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(changes, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            print(f"已备份变更项至 {args.backup}", flush=True)
+        else:
+            saved = json.loads(args.backup.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict) or any(
+                key not in (START, SHORTCUTS) or not isinstance(pair, list) or len(pair) != 2
+                or not all(isinstance(text, str) for text in pair) for key, pair in saved.items()
+            ):
+                raise Problem("备份文件格式无效")
+            changes = {key: pair[::-1] for key, pair in saved.items()}
+        transition(changes)
+        print("已合并桌面管理入口" if args.action == "apply" else "已恢复桌面管理入口的配置项")
+    except (OSError, Problem, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

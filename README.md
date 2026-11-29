@@ -175,7 +175,7 @@ greetd 的两个文件（`/etc/greetd/config.toml`、`/etc/pam.d/greetd`）装�
 
 - overview 背景要 `backdrop.enabled=true`（config 和 state 两处都要）+ niri 里 `match namespace="^noctalia-backdrop"`
 - 声明式的值"不生效"时，先 grep state 那份
-- 桌面管理面板提供显示档位、桌面集成和维护检查。控制中心首页右键「防休眠 · 管理」即可打开，也可运行 `mycfg-desktop open`。已安装的会话按说明启用插件。 [安装、终端命令与回退](docs/desktop-panel.md)
+- 顶栏左端的「桌面管理」打开独立浮动面板，提供显示档位、桌面集成和维护检查。也可运行 `mycfg-desktop open`。控制中心保留 Noctalia 原生防休眠。 [部署、终端命令与回退](docs/desktop-panel.md)
 
 ## 输入法
 

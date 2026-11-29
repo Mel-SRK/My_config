@@ -26,6 +26,58 @@ def eventually(predicate):
     raise AssertionError("detached rollback did not finish")
 
 
+def desktop_entry(tmp, env):
+    start, shortcuts = "bar.default.start", "control_center.shortcuts"
+    launcher = "mycfg/desktop:launcher"
+    old_types = ["wifi", "bluetooth", "mycfg/desktop:caffeine", "nightlight", "notification", "power_profile"]
+    initial = {
+        start: '[ "sysmon", "ram", "media" ]',
+        shortcuts: "[" + ", ".join('{type = "' + key + '"}' for key in old_types) + "]",
+        "bar.default.center": '["workspaces"]', "bar.default.end": '["clock", "tray"]',
+        "bar.external.start": '["network"]', "wallpaper.path": '"fixture.png"',
+        "desktop_widgets.widget_order": '["widget-1"]', "plugins.enabled": '["mine/keep", "mycfg/desktop"]',
+    }
+    state = tmp / "noctalia-runtime.json"
+    state.write_text(json.dumps(initial))
+    backup = tmp / "entry.json"
+    tool = root / "tool/mycfg-noctalia-entry"
+
+    def command(action, path=backup, expected=0):
+        result = subprocess.run([tool, action, path], env=env, text=True, capture_output=True, timeout=8)
+        assert result.returncode == expected, (result.stdout, result.stderr)
+
+    def read_values():
+        return json.loads(state.read_text())
+
+    command("apply")
+    updated = read_values()
+    before = backup.read_bytes()
+    assert set(json.loads(before)) == {start, shortcuts} and backup.stat().st_mode & 0o777 == 0o600
+    assert tomllib.loads("v = " + updated[start])["v"] == [launcher, "sysmon", "ram", "media"]
+    assert [item["type"] for item in tomllib.loads("v = " + updated[shortcuts])["v"]] == [
+        "wifi", "bluetooth", "caffeine", "nightlight", "notification", "power_profile",
+    ]
+    assert all(updated[key] == initial[key] for key in initial.keys() - {start, shortcuts})
+    command("apply")
+    assert read_values() == updated and backup.read_bytes() == before
+    passed("部署专用顶栏入口可重复执行，迁移旧防休眠项，保留其他设置")
+
+    other_change = {"wallpaper.path": '"new.png"'}
+    conflict = updated | {start: '["sysmon", "clock"]'} | other_change
+    state.write_text(json.dumps(conflict))
+    command("restore", expected=1)
+    assert read_values() == conflict
+    state.write_text(json.dumps(updated | other_change))
+    command("restore")
+    command("restore")
+    assert read_values() == initial | other_change
+    blocked = tmp / "noctalia-blocked-key"
+    blocked.write_text(shortcuts)
+    command("apply", tmp / "failed-entry.json", expected=1)
+    assert read_values() == initial | other_change
+    passed("回退只恢复变更项，保留其他改动，目标冲突或第二项失败时不覆盖")
+
+
 def main(tmp):
     home, repo, bin_dir = (tmp / name for name in ("home", "repo", "bin"))
     for folder in (home, repo, bin_dir, tmp / "run", tmp / "files"):
@@ -39,23 +91,45 @@ def main(tmp):
         "NIRI_SOCKET": str(tmp / "run/no-niri"),
         "XDG_DESKTOP_PORTAL_DIR": str(tmp / "portals"),
     }
-    for name in ("niri", "kanshictl", "systemd-run", "systemctl", "busctl", "pacman"):
+    for name in ("niri", "kanshictl", "systemd-run", "systemctl", "busctl", "pacman", "noctalia"):
         script = bin_dir / name
         shutil.copyfile(root / "test/lib/desktop-mocks.py", script)
         script.chmod(0o755)
     subprocess.run([root / "install.sh", "--apply"], env=env, check=True, stdout=subprocess.DEVNULL)
     destination = home / ".local/share/noctalia/plugins/mycfg-desktop"
     assert (destination / "plugin.toml").read_bytes() == (root / "noctalia/plugins/mycfg-desktop/plugin.toml").read_bytes()
-    assert all((destination / script).exists() for script in ("panel.luau", "shortcut.luau", "caffeine.luau"))
+    assert all((destination / script).exists() for script in ("panel.luau", "launcher.luau", "shortcut.luau"))
+    assert not (destination / "caffeine.luau").exists()
+    plugin = tomllib.loads((destination / "plugin.toml").read_text())
+    assert [item["id"] for item in plugin["widget"]] == ["launcher"]
+    assert [item["id"] for item in plugin["shortcut"]] == ["open"]
+    assert (plugin["panel"][0]["placement"], plugin["panel"][0]["position"]) == ("floating", "center")
     with (home / ".config/noctalia/config.toml").open("rb") as stream:
         shell_config = tomllib.load(stream)
     assert shell_config["plugins"]["enabled"] == ["mycfg/desktop"]
     assert [item["type"] for item in shell_config["control_center"]["shortcuts"]] == [
-        "wifi", "bluetooth", "mycfg/desktop:caffeine", "nightlight", "notification", "power_profile",
+        "wifi", "bluetooth", "caffeine", "nightlight", "notification", "power_profile",
     ]
+    shell_state = tomllib.loads((home / ".local/state/noctalia/settings.toml").read_text())
+    assert shell_state["bar"]["default"]["start"] == shell_config["bar"]["default"]["start"] == [
+        "mycfg/desktop:launcher", "sysmon", "ram", "media",
+    ]
+    dropin = home / ".config/systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf"
+    assert dropin.read_bytes() == b"[Service]\nEnvironment=NIRI_SCREENSHARE_NO_PORTAL_CONFIG=1\n"
+    assert "niri-screenshare" not in plugin["dependencies"]
+    migration = root / "migrations/20261129120000-prune-noctalia-caffeine.sh"
+    migrate = ["bash", "-euo", "pipefail", migration]
+    migration_env = env | {"MYCONFIG_REPO": str(root)}
+    subprocess.run(migrate, env=migration_env, check=True, stdout=subprocess.DEVNULL)
+    legacy = destination / "caffeine.luau"
+    legacy.write_text("-- 用户修改的脚本\n")
+    subprocess.run(migrate, env=migration_env, check=True, stdout=subprocess.DEVNULL)
+    assert legacy.read_text() == "-- 用户修改的脚本\n"
+    legacy.unlink()
     executable = home / ".local/bin/mycfg-desktop"
     assert os.access(executable, os.X_OK) and (home / ".local/lib/mycfg-desktop/display.py").is_file()
     passed("正式安装入口在隔离 HOME 安装插件、可执行命令和实现")
+    desktop_entry(tmp, env)
 
     display = home / ".config/kanshi/config"
     portal = home / ".config/xdg-desktop-portal/niri-portals.conf"

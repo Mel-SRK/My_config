@@ -42,7 +42,7 @@ Firefox 这轮只请求屏幕和窗口来源，浏览器对照期间相关进程
 ## 试用与回退
 
 1. 用 AUR `niri-screenshare 0.2.5-1` 打包。其 `PKGBUILD` 从上游 GitHub 取 x86_64 发行件，依赖 `xdg-desktop-portal`、`pipewire`、`niri`、`gtk4` 和 `libadwaita`。离线构建和提取包内二进制复验均通过，发行归档 SHA-256 为 `708814e710a9ce460498eaa54588f75f72b49b7ad10485181121258b0101834f`。 [AUR 打包源](https://github.com/archlinux/aur/blob/niri-screenshare/PKGBUILD) · [v0.2.5 发行件](https://github.com/pantarune/niri-screenshare/releases/tag/v0.2.5)
-2. 在候选首次激活前，通过 `systemctl --user edit niri-screenshare.service` 在 `[Service]` 下设置 `Environment=NIRI_SCREENSHARE_NO_PORTAL_CONFIG=1`。手动运行候选时也传入该变量，并使用默认的显式分享选择框。 [候选的配置代码](https://github.com/pantarune/niri-screenshare/blob/v0.2.5/src/portal_config.rs)
+2. 安装清单提供 `~/.config/systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf`，只为可选服务设置 `Environment=NIRI_SCREENSHARE_NO_PORTAL_CONFIG=1`。用 `systemctl --user daemon-reload` 让用户管理器在候选首次启动前读入覆盖。手动运行候选时也传入该变量，并使用默认的显式分享选择框。 [仓库中的覆盖文件](../systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf) · [候选的配置代码](https://github.com/pantarune/niri-screenshare/blob/v0.2.5/src/portal_config.rs)
 3. 在[桌面管理面板](desktop-panel.md)只切换 ScreenCast 到 `niri`，沿用 GTK 文件选择、wlr 截图和 `default=gnome;gtk;`。等已有共享与 Portal 请求结束后，让 Portal 前端在下次登录时加载。先完成上面的实机验收，再决定是否推广。 [当前路由](../xdg-desktop-portal/niri-portals.conf)
 4. 回退时将 ScreenCast 选回 `gnome`，也可执行 `mycfg-desktop portal-set REVISION ScreenCast gnome`，其中 `REVISION` 来自 `portal-status`。以新启动前端后的实际选择框和接收画面复核。仅需整屏时，可另试 `wlr`，在 `xdg-desktop-portal-wlr/config` 的 `[screencast]` 中使用 `chooser_type=dmenu` 和 `chooser_cmd=noctalia dmenu -p '选择要共享的屏幕'`。 [wlr 选屏设置](https://man.archlinux.org/man/extra/xdg-desktop-portal-wlr/xdg-desktop-portal-wlr.5.en) · [Noctalia dmenu](https://docs.noctalia.dev/noctalia/v5.6.0/launcher/#dmenu-mode)
 

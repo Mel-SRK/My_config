@@ -1,6 +1,6 @@
 id = "mycfg/desktop"
 name = "桌面管理"
-version = "1.0.0"
+version = "1.1.0"
 plugin_api = 52
 icon = "adjustments-horizontal"
 description = "管理显示档位、桌面集成与 My_config 检查"
@@ -11,14 +11,18 @@ id = "open"
 name = "桌面管理"
 entry = "shortcut.luau"
 
-[[shortcut]]
-id = "caffeine"
-name = "防休眠 · 桌面管理"
-entry = "caffeine.luau"
+[[widget]]
+id = "launcher"
+name = "桌面管理"
+entry = "launcher.luau"
 
 [[panel]]
 id = "panel"
 entry = "panel.luau"
 width = 650
 height = 600
+placement = "floating"
 position = "center"
+open_near_click = false
+dismiss_on_outside_click = true
+keyboard_focus = "exclusive"

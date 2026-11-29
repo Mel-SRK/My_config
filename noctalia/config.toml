@@ -12,7 +12,9 @@ up = ["Up", "Shift+Tab", "ISO_Left_Tab", "Shift+ISO_Left_Tab"]
 [plugins]
 enabled = ["mycfg/desktop"]
 
-# 5.6 的主页最多显示六个快捷项。防休眠仍用左键切换，右键打开桌面管理。
+[bar.default]
+start = ["mycfg/desktop:launcher", "sysmon", "ram", "media"]
+
 [[control_center.shortcuts]]
 type = "wifi"
 
@@ -20,7 +22,7 @@ type = "wifi"
 type = "bluetooth"
 
 [[control_center.shortcuts]]
-type = "mycfg/desktop:caffeine"
+type = "caffeine"
 
 [[control_center.shortcuts]]
 type = "nightlight"

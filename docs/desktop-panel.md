@@ -4,15 +4,49 @@
 
 ## 安装和启用
 
-在日常使用的 My_config checkout 审核 `./install.sh` 的计划，然后运行 `./install.sh --apply`。清单会将 `mycfg/desktop` 放进 `~/.local/share/noctalia/plugins/`，并安装 `~/.local/bin/mycfg-desktop`。已有图形会话从该会话的终端运行以下命令，使 Noctalia 读入新配置并更新已有运行时状态中的插件开关。
+新安装先审核 `./install.sh` 的计划，然后运行 `./install.sh --apply`。清单会安装本地插件、顶栏配置和 `~/.local/bin/mycfg-desktop`。点击顶栏左端的「桌面管理」打开居中的独立面板。用 Escape、面板右上角的关闭按钮或点击外部关闭。控制中心的防休眠项使用 Noctalia 自带的开关和状态显示。 [Omarchy 顶栏与面板](https://omarchy.org/manual/the-top-bar/) · [Noctalia 5.6 插件面板](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/declarative-ui/#panel---declarative-panel-ui)
+
+### 已有图形会话
+
+从该会话的终端和部署用的 My_config checkout 操作。下面按清单的默认路径安装；自定义路径时使用会话实际读到的配置和插件目录。先核对本机的 `config.toml`。若有自定义声明，只合并仓库的 `[bar.default].start` 和防休眠快捷项变更。其余情况可用下面的命令直接更新清单管理的文件。
 
 ```shell
+plugin_dir="$HOME/.local/share/noctalia/plugins/mycfg-desktop"
+config_file="$HOME/.config/noctalia/config.toml"
+backup_root="${XDG_STATE_HOME:-$HOME/.local/state}/my_config"
+mkdir -p -- "$backup_root"
+backup=$(mktemp -d "$backup_root/noctalia-entry.XXXXXX")
+cp -a -- "$config_file" "$backup/config.toml"
+cp -a -- "$plugin_dir" "$backup/plugin"
+noctalia msg config-get plugins.enabled > "$backup/plugins.enabled.toml"
+install -Dm644 -- noctalia/config.toml "$config_file"
+cp -a -- noctalia/plugins/mycfg-desktop/. "$plugin_dir/"
 noctalia msg config-reload
 noctalia msg plugins enable mycfg/desktop
-mycfg-desktop open
+tool/mycfg-noctalia-entry apply "$backup/entry.json"
+tool/mycfg-migrate list
+noctalia msg config-get bar.default.start
+noctalia msg config-get control_center.shortcuts
 ```
 
-控制中心首页用右键点击「防休眠 · 管理」打开面板。左键仍调用 Noctalia 的防休眠切换，以 Noctalia 的开关提示为准。5.6 的首页只有六个位置，因此默认给防休眠快捷项增加第二个手势。已在 Noctalia 设置中自定义快捷项时，从「设置 → 控制中心」把对应的防休眠项换成「防休眠 · 桌面管理」。有空位时，也可以直接添加单独的「桌面管理」快捷项。 [Noctalia 5.6 插件说明](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/) · [控制中心快捷项](https://docs.noctalia.dev/noctalia/v5.6.0/control-center/shortcuts/)
+保留 `backup` 的路径供回退。工具通过 Noctalia IPC 读取生效配置，再单独保存 `bar.default.start` 和仍有旧组合入口的 `control_center.shortcuts`。本机原有的 `sysmon`、`ram`、`media` 依次跟在新入口后。其他顶栏位置、壁纸、桌面组件及插件选择由原设置保留。重复执行工具会识别已合并的值，并保留首份备份。已手动配置独立的「桌面管理」控制中心快捷项时，它仍会打开同一面板。 [Noctalia 配置优先级](https://docs.noctalia.dev/noctalia/v5.6.0/configuration/) · [配置 IPC](https://docs.noctalia.dev/noctalia/v5.6.0/ipc/shell/)
+
+本次迁移只清理与退役版本内容一致的 `caffeine.luau`，回退时从插件目录备份恢复。待办只有 `20261129120000-prune-noctalia-caffeine.sh` 时，运行 `tool/mycfg-migrate run --apply` 完成并记录迁移。若还有其他待办，也可单独运行 `MYCONFIG_REPO="$PWD" bash -euo pipefail migrations/20261129120000-prune-noctalia-caffeine.sh`。
+
+恢复旧版前先核对安装文件是否有后续编辑。用原先的 `backup`、`config_file` 和 `plugin_dir` 执行回退。先恢复旧插件清单，然后恢复运行时值，最后恢复声明式配置。
+
+```shell
+cp -a -- "$backup/plugin/." "$plugin_dir/"
+noctalia msg config-reload
+if [ ! -f "$backup/entry.json" ] || tool/mycfg-noctalia-entry restore "$backup/entry.json"; then
+  cp -aT -- "$backup/config.toml" "$config_file"
+  noctalia msg config-reload
+  migration_dir="${MYCONFIG_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/my_config/migrations}"
+  rm -f -- "$migration_dir/20261129120000-prune-noctalia-caffeine.sh"
+fi
+```
+
+工具只恢复两个设置中实际变更的项，发现同一项后来修改时会保留现值并报出键名。如果原先没有启用插件，再执行 `noctalia msg plugins disable mycfg/desktop`。单独停用新面板时，可在设置中移除顶栏「桌面管理」后禁用该插件。
 
 已安装的命令使用 `~/Projects/My_config`。仓库位于别处时，在命令的环境中设 `MYCONFIG_REPO` 为绝对路径，面板使用启动 Noctalia 时继承的同一变量。也可从该仓库直接执行 `./local/bin/mycfg-desktop`。显示和 Portal 的实机路径沿用 `MANIFEST.tsv`。
 
@@ -37,4 +71,4 @@ mycfg-desktop --help
 
 `portal-set REVISION FileChooser gtk` 或 `portal-set REVISION ScreenCast gnome` 保存一个接口，`portal-restore REVISION` 回退最近一次保存。判断生效时以新启动的 Portal 和应用的实际对话框或共享结果为准。`mime-set REVISION text/plain APP.desktop` 保存一个默认应用，随后用 `xdg-mime` 核对。
 
-遇到并发改动，维护页会显示实机与仓库的差异。先核对两边并合并到所需版本，再刷新面板。自动回退冲突时错误消息附有恢复记录路径，原始和预览内容保存在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/desktop/`。需要停用面板时，先在「设置 → 控制中心」把该快捷项换回 Noctalia 的「防休眠」，再运行 `noctalia msg plugins disable mycfg/desktop`。
+遇到并发改动，维护页会显示实机与仓库的差异。先核对两边并合并到所需版本，再刷新面板。自动回退冲突时错误消息附有恢复记录路径，原始和预览内容保存在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/desktop/`。

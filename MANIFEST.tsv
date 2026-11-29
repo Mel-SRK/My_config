@@ -23,7 +23,7 @@ fcitx5/conf/punctuation.conf	~/.config/fcitx5/conf/punctuation.conf	user	输入�
 fcitx5/conf/spell.conf	~/.config/fcitx5/conf/spell.conf	user	输入法组件配置
 noctalia/config.toml	~/.config/noctalia/config.toml	user	noctalia v5 声明式配置
 noctalia/settings.toml	~/.local/state/noctalia/settings.toml	user	noctalia 运行时状态（GUI 改写、壁纸轮换，会漂）	state
-noctalia/plugins/mycfg-desktop/	~/.local/share/noctalia/plugins/mycfg-desktop/	user	My_config 桌面管理面板和控制中心快捷项
+noctalia/plugins/mycfg-desktop/	~/.local/share/noctalia/plugins/mycfg-desktop/	user	My_config 桌面管理顶栏入口和浮动面板
 tmux/.tmux.conf	~/.config/tmux/.tmux.conf	user	oh-my-tmux 上游主文件，别直接改
 tmux/.tmux.conf.local	~/.config/tmux/.tmux.conf.local	user	本地自定义（前缀 Ctrl+x，兼容 Ctrl+b）
 tmux/tmux.sh	~/.config/tmux/tmux.sh	user	旧的开机自启脚本（当前未启用）
@@ -47,6 +47,7 @@ local/lib/mycfg-desktop/	~/.local/lib/mycfg-desktop/	user	显示、Portal、默�
 micmute-led/micmute-led-sync.sh	~/.local/bin/micmute-led-sync.sh	user	麦克风静音 LED 同步脚本
 micmute-led/micmute-led-sync.service	~/.config/systemd/user/micmute-led-sync.service	user	对应 user 服务
 systemd/user/kanshi.service	~/.config/systemd/user/kanshi.service	user	kanshi 随图形会话启动
+systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf	~/.config/systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf	user	可选 niri-screenshare 后端禁止改写通用 Portal 路由
 systemd/user/hermes-gateway.service	~/.config/systemd/user/hermes-gateway.service	user	Hermes gateway 单元（上游安装器写入，hermes update 会重写，漂了以实机为准）
 systemd/user/hermes-gateway.service.d/launch.conf	~/.config/systemd/user/hermes-gateway.service.d/launch.conf	user	gateway 用 /usr/bin/hermes wrapper 启动（覆盖单元里的 ExecStart）
 systemd/user/hermes-gateway.service.d/proxy.conf	~/.config/systemd/user/hermes-gateway.service.d/proxy.conf	user	gateway 转发走本机 7897 代理

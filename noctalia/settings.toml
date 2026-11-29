@@ -19,7 +19,7 @@ contact_shadow = true
 end = [ "network", "tray", "volume", "brightness", "battery", "clock", "notifications" ]
 margin_ends = 0
 radius = 0
-start = [ "sysmon", "ram", "media" ]
+start = [ "mycfg/desktop:launcher", "sysmon", "ram", "media" ]
 
 [battery]
 warning_threshold = 20

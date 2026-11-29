@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import tomllib
 
 sys.dont_write_bytecode = True
 fixture = Path(os.environ["MYCFG_DESKTOP_FIXTURE"])
@@ -98,5 +99,20 @@ elif name == "pacman":
         print("example-installed")
     elif args != ["-Qem"]:
         sys.exit("unexpected pacman request")
+elif name == "noctalia":
+    state = fixture / "noctalia-runtime.json"
+    values = json.loads(state.read_text())
+    assert args[0] == "msg" and args[2] in values, args
+    if args[1] == "config-get":
+        print(values[args[2]])
+    else:
+        assert args[1] == "config-set", args
+        blocked = fixture / "noctalia-blocked-key"
+        if blocked.exists() and blocked.read_text() == args[2]:
+            sys.exit("Noctalia rejected this key")
+        tomllib.loads("value = " + args[3])
+        values[args[2]] = args[3]
+        state.write_text(json.dumps(values))
+        print("ok")
 else:
     sys.exit(f"unexpected service request {name}")
