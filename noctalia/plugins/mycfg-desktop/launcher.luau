@@ -1,16 +1,18 @@
-barWidget.setGlyph("adjustments-horizontal")
-barWidget.setText("显示 · 未知")
-barWidget.setTooltip("打开桌面管理 · Win+P 切换显示档位")
+local defaultGlyph = "device-desktop-question"
+local tooltip = "桌面管理 · 显示档位："
+barWidget.setGlyph(defaultGlyph)
+barWidget.setText("")
+barWidget.setTooltip(tooltip .. "未知")
 noctalia.setUpdateInterval(2000)
 
-local labels = {
-    mobile = "内屏",
-    ["docked-dp1"] = "外接 DP-1",
-    ["docked-dp2"] = "双屏 DP-2",
-    ["docked-dp1-dual"] = "双屏 DP-1",
-    ["docked-dp2-external"] = "外接 DP-2",
+local profiles = {
+    mobile = { label = "内屏 eDP-1", glyph = "device-laptop" },
+    ["docked-dp1"] = { label = "外接 DP-1", glyph = "device-desktop" },
+    ["docked-dp2"] = { label = "双屏 DP-2", glyph = "devices" },
+    ["docked-dp1-dual"] = { label = "双屏 DP-1", glyph = "devices" },
+    ["docked-dp2-external"] = { label = "外接 DP-2", glyph = "device-desktop" },
 }
-local label = "未知"
+local currentProfile = nil
 local running = false
 
 function update()
@@ -19,11 +21,12 @@ function update()
         running = false
         local profile = result.exitCode == 0 and not result.timedOut
             and result.stdout:match("^Current profile: ([%w_-]+)%s*$")
-        local nextLabel = profile and (labels[profile] or profile) or "未知"
-        if nextLabel ~= label then
-            label = nextLabel
-            barWidget.setText("显示 · " .. label)
-        end
+            or nil
+        if profile == currentProfile then return end
+        currentProfile = profile
+        local presentation = profiles[profile]
+        barWidget.setGlyph(presentation and presentation.glyph or defaultGlyph)
+        barWidget.setTooltip(tooltip .. (presentation and presentation.label or profile or "未知"))
     end, 1500)
 end
 

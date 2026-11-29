@@ -4,7 +4,9 @@
 
 ## 安装和启用
 
-新安装先审核 `./install.sh` 的计划，然后运行 `./install.sh --apply`。清单会安装本地插件、顶栏配置和 `~/.local/bin/mycfg-desktop`。顶栏左端的「桌面管理」入口会显示活动档位，例如「显示 · 外接 DP-1」。点击入口打开居中的独立面板。用 Escape、面板右上角的关闭按钮或点击外部关闭。控制中心的防休眠项使用 Noctalia 自带的开关和状态显示。 [Omarchy 顶栏与面板](https://omarchy.org/manual/the-top-bar/) · [Noctalia 5.6 插件面板](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/declarative-ui/#panel---declarative-panel-ui)
+新安装先审核 `./install.sh` 的计划，然后运行 `./install.sh --apply`。清单会安装本地插件、顶栏配置和 `~/.local/bin/mycfg-desktop`。顶栏左端的「桌面管理」图标区分内屏、外屏和双屏。悬停可查看当前档位，例如「外接 DP-1」。单击图标打开居中的独立面板，档位未知时也可以打开。用 Escape、面板右上角的关闭按钮或点击外部关闭。控制中心的防休眠项使用 Noctalia 自带的开关和状态显示。 [Omarchy 顶栏与面板](https://omarchy.org/manual/the-top-bar/) · [Noctalia 5.6 插件面板](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/declarative-ui/#panel---declarative-panel-ui)
+
+Noctalia 5.6 的控制中心侧栏只提供内置标签。插件入口可放在顶栏或 Home 快捷方块，本配置使用顶栏。 [侧栏标签](https://docs.noctalia.dev/noctalia/v5.6.0/control-center/#sidebar-tabs) · [插件入口类型](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/manifest/#entries)
 
 ### 已有图形会话
 
@@ -66,9 +68,25 @@ fi
 | 内屏和 DP-2 | `docked-dp2`，外左内右 | `docked-dp2-external`，外屏独用 |
 | 只有内屏 | `mobile` | 只有 `mobile` 可用 |
 
-快捷键直接应用并核对 Niri 的实际参数。验证通过后自动保留，显示参数文件保持原样。验证失败或调用中断时沿用自动回退。要撤销最近一次切换，打开显示页并点「恢复上一份」，在 20 秒内确认。已有待确认的预览时，先保留或回退。没有适用档位时，命令返回错误，保留现有配置。顶栏每两秒查询一次 kanshi，只在显示的档位变化时更新文字。
+快捷键直接应用并核对 Niri 的实际参数。验证通过后自动保留，显示参数文件保持原样。验证失败或调用中断时沿用自动回退。要撤销最近一次切换，打开显示页并点「恢复上一份」，在 20 秒内确认。已有待确认的预览时，先保留或回退。没有适用档位时，命令返回错误，保留现有配置。顶栏每两秒查询一次 kanshi，档位变化时更新图标和悬停提示。
 
-已有此插件的会话可只更新 `kanshi/config`、`niri/config.kdl`、`local/bin/mycfg-desktop`、`local/lib/mycfg-desktop/{display,kanshi_config}.py` 和 `noctalia/plugins/mycfg-desktop/launcher.luau`。安装路径见 `MANIFEST.tsv`。更新完毕后运行 `kanshictl reload` 让新增档位生效。Noctalia 会热更新 `launcher.luau`。 [Noctalia 5.6 插件热更新](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/workflow/)
+从仅有桌面管理面板的版本升级到 Win+P 时，更新 `kanshi/config`、`niri/config.kdl`、`local/bin/mycfg-desktop`、`local/lib/mycfg-desktop/{display,kanshi_config}.py` 和 `noctalia/plugins/mycfg-desktop/launcher.luau`。安装路径见 `MANIFEST.tsv`。更新完毕后运行 `kanshictl reload` 让新增档位生效。Noctalia 会热更新 `launcher.luau`。 [Noctalia 5.6 插件热更新](https://docs.noctalia.dev/noctalia/v5.6.0/plugins/development/workflow/)
+
+### 从已启用 Win+P 的版本更新顶栏图标
+
+已部署 `443ee6b` 时，只需备份并替换 `launcher.luau`。从部署用的 My_config checkout 执行，插件使用自定义目录时请换成实际路径。
+
+```shell
+launcher="${XDG_DATA_HOME:-$HOME/.local/share}/noctalia/plugins/mycfg-desktop/launcher.luau"
+backup_root="${XDG_STATE_HOME:-$HOME/.local/state}/my_config"
+mkdir -p -- "$backup_root" &&
+  launcher_backup=$(mktemp "$backup_root/noctalia-launcher.XXXXXX.luau") &&
+  cp -- "$launcher" "$launcher_backup" &&
+  printf '回退备份 %s\n' "$launcher_backup" &&
+  cp -- noctalia/plugins/mycfg-desktop/launcher.luau "$launcher"
+```
+
+Noctalia 会自动热加载脚本。若图标未更新，运行 `noctalia msg config-reload` 后再看。保留备份路径。回退时先核对脚本是否有后续编辑，再用 `cp -- "$launcher_backup" "$launcher"` 恢复并检查顶栏。部署后用 Win+P 在实机档位间切换，核对图标、悬停档位和原有顶栏部件的位置，再单击图标确认独立面板可打开。
 
 ## 终端和回退
 
