@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
 Name=Manggo
-Exec="/opt/manggo/manggo" --mygo-opened-at-login
+Exec="/usr/bin/manggo" --mygo-opened-at-login
 Terminal=false
 X-GNOME-Autostart-enabled=true

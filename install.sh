@@ -84,6 +84,22 @@ if [[ -f "$mime_helper" && -f "$mime_lib" ]]; then
   fi
 fi
 
+# 已安装命令和 Noctalia 面板据此定位本次 checkout。只写一行，同目录临时
+# 文件再 rename，原子替换；MYCONFIG_REPO 可用于单次显式覆盖。
+if [ "$APPLY" -eq 1 ]; then
+  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/my_config"
+  record="$state_dir/repo"
+  if mkdir -p -- "$state_dir" && staged=$(mktemp "$state_dir/.repo.XXXXXX") &&
+     printf 'repo=%s\n' "$REPO" > "$staged" && chmod 600 -- "$staged" && mv -f -- "$staged" "$record"; then
+    echo "绑定  $REPO  ->  $record"
+  else
+    if [ -n "${staged:-}" ]; then rm -f -- "$staged" || true; fi
+    echo "无法写入 My_config 工作区记录：$record" >&2
+    echo "修好 $state_dir 后重跑 $0 --apply，或设置 MYCONFIG_REPO=$REPO。" >&2
+    exit 1
+  fi
+fi
+
 if [ "$count_root" -gt 0 ]; then
   echo
   echo "===== root 条目（自己跑，需要 sudo） ====="

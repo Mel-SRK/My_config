@@ -144,7 +144,8 @@ def settle_portal(workspace):
     if record is None:
         return None
     if record["repo"] != str(workspace.repo):
-        raise Problem("未完成的 Portal 修改来自另一 My_config 工作区，请用原路径处理")
+        raise Problem(f"未完成的 Portal 修改来自另一 My_config 工作区（{record['repo']}）；"
+                      "请用该检出或设置 MYCONFIG_REPO 后处理，未改动当前工作区")
     live, source, current, repo = paired(workspace, PORTAL)
     before, after = record["before"], record["after"]
     notice = None
@@ -486,13 +487,23 @@ def describe_mime_defaults(result):
 
 
 def maintenance(workspace):
+    binding = workspace.binding()
+    target = "\n".join(filter(None, (
+        f"写入目标：{binding['repo']}",
+        f"来源：{binding['source']}",
+        f"安装记录：{binding['record']}" if binding["source"].startswith("安装记录") else None,
+        binding["error"],
+    )))
+    workspace_check = dict(name="工作区", state="ok" if binding["valid"] else "error", code=0, text=target)
+    if not binding["valid"]:
+        return {"checks": [workspace_check]}
     checks = [
         ("同步检查", ("tools/check-sync.sh",)),
         ("软件包", ("tool/mycfg-pkgs", "check")),
         ("迁移", ("tool/mycfg-migrate", "list")),
     ]
     workspace.paths(DISPLAY)
-    result = []
+    result = [workspace_check]
     for label, (script, *args) in checks:
         try:
             proc = run(str(workspace.repo / script), *args, check=False)

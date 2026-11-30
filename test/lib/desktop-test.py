@@ -716,17 +716,20 @@ def main(tmp):
 
     mime_defaults(tmp, home, env, cli)
 
-    checks = cli("maintenance")["checks"]
-    assert all(check["state"] == "ok" for check in checks)
+    checks = {check["name"]: check for check in cli("maintenance")["checks"]}
+    assert checks["工作区"]["state"] == "ok" and str(repo) in checks["工作区"]["text"]
+    assert all(check["state"] == "ok" for check in checks.values())
     (repo / "packages/official.txt").write_text("example-missing\n")
     (repo / "migrations/001-example.sh").write_text("exit 99\n")
     display.write_text(base_display + "# drift\n")
-    checks = cli("maintenance")["checks"]
-    assert all(check["state"] == "attention" for check in checks)
-    assert "example-missing" in checks[1]["text"] and "001-example.sh" in checks[2]["text"]
-    assert "+# drift" in checks[3]["text"]
+    checks = {check["name"]: check for check in cli("maintenance")["checks"]}
+    assert checks["工作区"]["state"] == "ok"
+    assert all(checks[name]["state"] == "attention" for name in (
+        "同步检查", "软件包", "迁移", "kanshi/config"))
+    assert "example-missing" in checks["软件包"]["text"] and "001-example.sh" in checks["迁移"]["text"]
+    assert "+# drift" in checks["kanshi/config"]["text"]
     (tmp / "pacman-failure").touch()
-    assert cli("maintenance")["checks"][1]["state"] == "error"
+    assert {check["name"]: check for check in cli("maintenance")["checks"]}["软件包"]["state"] == "error"
     passed("维护复用既有检查，区分缺包、漂移、待迁移和工具错误")
 
 

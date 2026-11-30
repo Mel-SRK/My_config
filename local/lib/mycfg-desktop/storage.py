@@ -123,14 +123,67 @@ class Workspace:
     def __init__(self, entry):
         self.entry = entry.resolve()
         self.home = Path.home()
-        local_repo = self.entry.parents[2]
-        fallback = local_repo if (local_repo / "MANIFEST.tsv").is_file() else self.home / "Projects/My_config"
-        self.repo = Path(os.environ.get("MYCONFIG_REPO", fallback)).expanduser().resolve()
         state_home = Path(os.environ.get("XDG_STATE_HOME") or self.home / ".local/state")
         self.state = state_home / "my_config/desktop"
+        self.record = state_home / "my_config/repo"
+        self.record_error = None
+        # install.sh --apply 把本次检出的绝对路径写进上面这一行记录。显式
+        # MYCONFIG_REPO 仍优先；从检出直接运行 helper 时用该检出；老安装没有
+        # 记录时保持原来的默认路径。
+        checkout = self.entry.parents[2] if len(self.entry.parents) > 2 else None
+        override = os.environ.get("MYCONFIG_REPO")
+        if override:
+            self.repo = Path(override).expanduser().resolve()
+            self.source = "MYCONFIG_REPO 环境变量"
+        elif checkout is not None and (checkout / "MANIFEST.tsv").is_file():
+            self.repo = checkout
+            self.source = "当前检出"
+        else:
+            recorded = self._recorded_repo()
+            if recorded is not None:
+                self.repo, self.source = recorded, "安装记录"
+            elif self.record_error is not None:
+                self.repo, self.source = self.home / "Projects/My_config", "安装记录（无效）"
+            else:
+                self.repo, self.source = self.home / "Projects/My_config", "默认路径（旧安装兼容）"
+
+    def _recorded_repo(self):
+        try:
+            text = read(self.record, missing=True, limit=4096)
+        except (OSError, UnicodeError, Problem) as error:
+            self.record_error = f"无法读取 My_config 安装记录 {self.record}：{error}"
+            return None
+        if text is None:
+            return None
+        value = text.strip()
+        if value.startswith("repo="):
+            value = value.removeprefix("repo=")
+        if not value.startswith("/") or "\n" in value:
+            self.record_error = (f"My_config 安装记录 {self.record} 格式不可识别：应为一行 repo=绝对路径；"
+                                 "请重新运行 install.sh --apply 或设置 MYCONFIG_REPO")
+            return None
+        return Path(value).resolve()
+
+    def binding(self):
+        manifest = self.repo / "MANIFEST.tsv"
+        error = self.record_error
+        if error is None and not manifest.is_file():
+            if self.source == "安装记录":
+                error = (f"安装记录指向的 My_config 工作区不可读：{self.repo}（记录：{self.record}）；"
+                         "请重新运行该检出的 install.sh --apply 或设置 MYCONFIG_REPO")
+            else:
+                error = (f"My_config 工作区不可读：{self.repo}（来源：{self.source}，缺少 MANIFEST.tsv）；"
+                         "请检查路径或设置 MYCONFIG_REPO")
+        return {"repo": str(self.repo), "source": self.source, "record": str(self.record),
+                "valid": error is None, "error": error}
 
     def paths(self, name):
+        if self.record_error is not None:
+            raise Problem(self.record_error)
         if not (self.repo / "MANIFEST.tsv").is_file():
+            if self.source == "安装记录":
+                raise Problem(f"安装记录指向的 My_config 工作区不可读：{self.repo}（记录：{self.record}）；"
+                              "请重新运行该检出的 install.sh --apply 或设置 MYCONFIG_REPO")
             raise Problem(f"My_config 工作区不可读：{self.repo}（可设置 MYCONFIG_REPO）")
         return self.home / ".config" / name, self.repo / name
 

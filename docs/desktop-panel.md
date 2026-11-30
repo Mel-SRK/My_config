@@ -52,13 +52,13 @@ fi
 
 工具只恢复两个设置中实际变更的项，发现同一项后来修改时会保留现值并报出键名。如果原先没有启用插件，再执行 `noctalia msg plugins disable mycfg/desktop`。单独停用新面板时，可在设置中移除顶栏「桌面管理」后禁用该插件。
 
-已安装的命令使用 `~/Projects/My_config`。仓库位于别处时，在命令的环境中设 `MYCONFIG_REPO` 为绝对路径，面板使用启动 Noctalia 时继承的同一变量。也可从该仓库直接执行 `./local/bin/mycfg-desktop`。显示和 Portal 的实机路径沿用 `MANIFEST.tsv`。
+`install.sh --apply` 成功后把本次 checkout 的绝对路径写入 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/repo`（一行 `repo=...`，同目录临时文件原子替换）。已安装的 `mycfg-desktop` 和 Noctalia 面板按同一顺序定位：`MYCONFIG_REPO` 显式覆盖 → 从 checkout 直接运行 helper 时的当前检出 → 安装记录 → 旧安装兼容的 `~/Projects/My_config`。换 checkout 后运行新路径的 `./install.sh --apply` 即可重绑；记录指向已移走的目录时命令会报错，不会改写到其他检出，也可设 `MYCONFIG_REPO` 单次指定。维护页的「工作区」显示实际写入目标、来源和记录路径。显示和 Portal 的实机路径沿用 `MANIFEST.tsv`。
 
 ## 三页的行为
 
 - **显示**读取 kanshi 的活动档位及 Niri 的实际模式、缩放、位置、旋转和 VRR。档位编辑写入已有的 `kanshi/config`，只改所选档位和连接器的参数。位置使用逻辑像素。已连接的屏幕使用 Niri 列出的同尺寸刷新率，离线屏幕使用配置中已有的同尺寸模式。每个档位必须保留一个启用输出，启用输出的位置不能重叠。
 - **桌面集成**显示 niri 的 Portal 配置顺序，预选顺序中已安装的第一个后端。文件选择与屏幕共享分别保存，单项保存会替换该接口的顺序。屏幕共享提供「Niri 优先，GNOME 后备」（`niri;gnome;`）和「仅 GNOME」（`gnome;`）两个预设；一次选择写入完整顺序，缺少候选的预设不可选。旧的单值 `niri;` 也能通过预设显式恢复为 `niri;gnome;`。手写顺序保持到明确选预设为止，此时完整顺序会被预设替换；GNOME 是启动时后备和手动退路。保存后等 Portal 前端下次启动，正在使用的对话框或共享可以正常结束。面板显示配置顺序、候选可用性和待生效状态，提供可见的活动请求和共享线索；前端启动时间可用时，显示它与配置写入的先后。实际交互由发起请求的应用验证。默认应用页显示 PDF、PNG、纯文本、网页链接与 HTML、目录和邮件的实际默认可选项。网页组一次写入 `text/html`、`x-scheme-handler/http`、`x-scheme-handler/https`，不会拆成三个互相冲突的选择；候选必须同时声明这三个键。首次安装只补用户文件里缺失的 MIME 键，已有选择保留（包括本机 Thunderbird 生成的 `userapp-*` 邮件句柄）；空环境用可移植的 `org.mozilla.Thunderbird.desktop`，目录用 `org.gnome.Nautilus.desktop`，网页用已记录在 `packages/foreign.txt` 的 `google-chrome.desktop`。写入沿用单键更新和 `xdg-mime` 复核，不整份覆盖 `mimeapps.list`；桌面特定的 `*-mimeapps.list` 存在时优先写该文件。已有用户的 `XDG_CONFIG_HOME` 及 `XDG_DATA_HOME/applications` 下当前桌面的、通用的 `mimeapps.list` 和旧 `defaults.list` 显式默认都会保留；系统关联和 `mimeinfo.cache` 不算用户显式选择，仍可被预设补齐。未设置 `XDG_CURRENT_DESKTOP`（TTY/无图形会话）时只读写通用 `mimeapps.list`，不猜 niri，也不改当前桌面专属文件；图形会话按实际桌面上下文选择目标、保护已有键并用同一上下文校验。`Mod+E` 仍由 niri 直接启动 `nautilus --new-window`。「主题设置」打开 Noctalia 自带设置。 [屏幕共享验收与回退](screencast-acceptance.md) · [Portal 路由规则](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)
-- **维护**运行现有同步、软件包和待迁移检查，显示漂移条目及显示、Portal 的文件差异。这里的回退入口会打开对应页，供你查看状态和确认回退。
+- **维护**先显示「工作区」的实际写入目标、来源和安装记录路径，再运行现有同步、软件包和待迁移检查，显示漂移条目及显示、Portal 的文件差异。记录指向的工作区不可读时只报这一项，不会改动其他检出。这里的回退入口会打开对应页，供你查看状态和确认回退。
 
 ## 一键切换显示档位
 

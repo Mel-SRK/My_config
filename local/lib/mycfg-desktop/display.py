@@ -156,7 +156,8 @@ def finish(workspace, message, error=False):
 def recover(workspace, record, reason):
     live, source = workspace.paths(DISPLAY)
     if str(workspace.repo) != record["repo"]:
-        raise Problem("这次预览来自另一 My_config 工作区，请用原路径恢复")
+        raise Problem(f"这次预览来自另一 My_config 工作区（{record['repo']}）；"
+                      "请用该检出或设置 MYCONFIG_REPO 后恢复，未改动当前工作区")
     before, after = record["before"], record["after"]
     conflicts = []
     if record.get("confirming"):
@@ -390,7 +391,8 @@ def resolve(workspace, token, action):
                 return {}
             raise Problem("这次显示预览已结束，请刷新")
         if str(workspace.repo) != record["repo"]:
-            raise Problem("这次预览来自另一 My_config 工作区，请用原路径处理")
+            raise Problem(f"这次预览来自另一 My_config 工作区（{record['repo']}）；"
+                          "请用该检出或设置 MYCONFIG_REPO 后处理，未改动当前工作区")
         if action != "confirm":
             return recover(workspace, record, "已取消" if action == "cancel" else "确认超时")
         if time.time() >= record["deadline"]:
