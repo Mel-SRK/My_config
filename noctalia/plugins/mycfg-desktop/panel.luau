@@ -241,7 +241,7 @@ local function displayPage()
     return rows
 end
 
-local function choiceRow(key, options, configured, save, enabled, preferred)
+local function choiceRow(key, options, configured, save, enabled, preferred, matches)
     if #options == 0 then return detail("没有可选择的已安装项目") end
     local index = choices[key] or 1
     local selected = preferred or configured
@@ -250,9 +250,16 @@ local function choiceRow(key, options, configured, save, enabled, preferred)
         table.insert(labels, item.label)
         if not choices[key] and selected == item.id then index = i end
     end
+    local unchanged
+    if matches then
+        unchanged = matches(options[index].id)
+    end
+    if unchanged == nil then
+        unchanged = options[index].id == configured
+    end
     return ui.row({ gap = 8, align = "center" }, {
         select(labels, index, function(value) choices[key] = value; render() end, enabled, 270),
-        button("保存", function() save(options[index].id) end, enabled and options[index].id ~= configured,
+        button("保存", function() save(options[index].id) end, enabled and not unchanged,
             "primary"),
     })
 end
@@ -351,9 +358,17 @@ local function integrationPage()
                         (current.current ~= "" and current.current or "未配置")))
                 end
             end
+            local function allCurrent(app)
+                local currents = item.currents or {}
+                if #currents <= 1 then return nil end
+                for _, current in ipairs(currents) do
+                    if current.current ~= app then return false end
+                end
+                return true
+            end
             table.insert(children, choiceRow(name, item.available, item.current, function(value)
                 perform({ "mime-set", mime.revision, name, value })
-            end, busy == 0))
+            end, busy == 0, nil, allCurrent))
             table.insert(rows, card(children))
         end
     end

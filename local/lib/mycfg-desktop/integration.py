@@ -47,6 +47,16 @@ def ini(text):
     return parser
 
 
+def desktop_ini(text):
+    # 第三方 .desktop 可能重复普通字段（例如 Chrome 的 StartupWMClass）。
+    # 这里只读索引，取最后一个值即可；Portal/MIME 配置仍走上面的严格解析。
+    parser = configparser.ConfigParser(interpolation=None, delimiters=("=",), default_section="",
+                                       strict=False)
+    parser.optionxform = str
+    parser.read_string(text)
+    return parser
+
+
 def set_key(text, section, key, value):
     old = ini(text)
     previous = old.get(section, key, fallback=None)
@@ -273,20 +283,39 @@ def mime_keys(mime):
     return MIME_GROUP.get(mime, (mime,))
 
 
+def desktop_names():
+    return [name for name in os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+            if re.fullmatch(r"[a-z0-9_-]+", name)]
+
+
 def mime_locations(workspace):
     location = Path(os.environ.get("XDG_CONFIG_HOME") or workspace.home / ".config")
     scoped = []
-    for desktop in os.environ.get("XDG_CURRENT_DESKTOP", "niri").lower().split(":"):
-        if re.fullmatch(r"[a-z0-9_-]+", desktop):
-            path = location / f"{desktop}-mimeapps.list"
-            if path not in scoped and path.exists():
-                scoped.append(path)
+    for desktop in desktop_names():
+        path = location / f"{desktop}-mimeapps.list"
+        if path not in scoped and path.exists():
+            scoped.append(path)
     return scoped, location / "mimeapps.list"
 
 
 def mime_file(workspace):
     scoped, generic = mime_locations(workspace)
     return scoped[0] if scoped else generic
+
+
+def mime_data_applications(workspace):
+    return Path(os.environ.get("XDG_DATA_HOME") or workspace.home / ".local/share") / "applications"
+
+
+def mime_user_default_files(workspace):
+    # 只认用户级配置：XDG_CONFIG_HOME 的当前桌面/通用文件，以及
+    # XDG_DATA_HOME/applications 的旧位置。系统目录和 mimeinfo.cache 只是回退。
+    scoped, generic = mime_locations(workspace)
+    applications = mime_data_applications(workspace)
+    files = [*scoped, generic]
+    files.extend(applications / f"{desktop}-mimeapps.list" for desktop in desktop_names())
+    files.extend((applications / "mimeapps.list", applications / "defaults.list"))
+    return list(dict.fromkeys(files))
 
 
 def application_index(workspace):
@@ -303,7 +332,7 @@ def application_index(workspace):
                 continue
             seen.add(app_id)
             try:
-                metadata = ini(file.read_text(encoding="utf-8"))["Desktop Entry"]
+                metadata = desktop_ini(file.read_text(encoding="utf-8"))["Desktop Entry"]
                 if metadata.get("Type") != "Application" or metadata.get("Hidden") == "true":
                     continue
                 if metadata.get("TryExec") and not which(metadata["TryExec"]):
@@ -312,7 +341,7 @@ def application_index(workspace):
                     "name": metadata.get("Name[zh_CN]", metadata.get("Name", app_id)),
                     "types": set(metadata.get("MimeType", "").split(";")),
                 }
-            except (OSError, ValueError, configparser.Error, KeyError):
+            except (OSError, UnicodeError, ValueError, configparser.Error, KeyError):
                 continue
     return entries
 
@@ -376,17 +405,24 @@ def mime_change(workspace, args):
         return {"message": f"当前默认应用已验证为 {args.app}"}
 
 
-def mime_explicit_keys(workspace):
-    scoped, generic = mime_locations(workspace)
-    explicit = set()
-    for path in [*scoped, generic]:
+def mime_explicit_defaults(workspace):
+    explicit = {}
+    for path in mime_user_default_files(workspace):
         text = read(path, missing=True)
         if text is None:
             continue
         parsed = ini(text)
         if parsed.has_section("Default Applications"):
-            explicit.update(name.lower() for name in parsed["Default Applications"])
+            for name, value in parsed["Default Applications"].items():
+                explicit.setdefault(name.lower(), value)
     return explicit
+
+
+def mime_reported_default(mime, fallback):
+    try:
+        return mime_default(mime) or fallback
+    except Problem:
+        return fallback
 
 
 def mime_defaults_plan(workspace):
@@ -395,12 +431,13 @@ def mime_defaults_plan(workspace):
     before = read(target, missing=True)
     if before is not None:
         ini(before)
-    explicit = mime_explicit_keys(workspace)
+    explicit = mime_explicit_defaults(workspace)
     after = before or ""
     changes, kept, skipped = [], [], []
     for mime, app in MIME_DEFAULT_APPS.items():
         if mime in explicit:
-            kept.append({"mime": mime, "app": app})
+            fallback = next((item.strip() for item in explicit[mime].split(";") if item.strip()), "")
+            kept.append({"mime": mime, "app": mime_reported_default(mime, fallback)})
             continue
         candidate = entries.get(app)
         if candidate is None:

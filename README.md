@@ -54,7 +54,7 @@ niri（`Super` 即 Mod）：
 
 截图分两套：`Print` 系走 niri 内置，快，适合立刻要图；`Mod+Shift+S` 和 `Mod+Shift+O` 的选区也走 niri 截图 UI（选区期间冻结画面，grim + slurp 是实时画面，不冻结），选完再由 satty 标注或 tesseract 识别。`Mod+Shift+S` 存盘到 `~/Pictures/Screenshots`，只保留最近 200 张（`SCREENSHOT_KEEP` 可改，0 = 不清理），niri 自带 `Print` 存的图也计入。脚本在 `local/bin/screenshot-annotate`、`local/bin/ocr-region`。
 
-Manggo 的截图快捷键通过本地 Tesseract 识别选区。应用内截图使用 wlr Portal，屏幕共享在 Portal 启动时按 `niri;gnome;`（Niri 优先、GNOME 后备）选择后端；面板预设可切到「仅 GNOME」，不会丢掉手写顺序。 [Manggo 安装与故障处理](docs/manggo.md) · [屏幕共享验收与回退](docs/screencast-acceptance.md)
+Manggo 的截图快捷键通过本地 Tesseract 识别选区。应用内截图使用 wlr Portal，屏幕共享在 Portal 启动时按 `niri;gnome;`（Niri 优先、GNOME 后备）选择后端。手写顺序保持到明确选预设为止；选「仅 GNOME」会写入 `gnome;`，再选「Niri 优先，GNOME 后备」会写入完整的 `niri;gnome;`，不会只留一个 `niri;`。 [Manggo 安装与故障处理](docs/manggo.md) · [屏幕共享验收与回退](docs/screencast-acceptance.md)
 
 tmux：前缀 `Ctrl+x`（连按两次透传字面 `Ctrl+x`；另有兼容前缀 `Ctrl+b`）。新建窗口 `Ctrl+x` `c`，横向分割 `-`，纵向 `|`。默认开鼠标，选中即复制到系统剪贴板。
 
@@ -100,9 +100,11 @@ git clone https://github.com/Mel-SRK/My_config && cd My_config
 ./install.sh --apply    # 真正写入（root 条目仍只打印 sudo 命令）
 
 # 3. 收尾
-./tool/mycfg-post           # 从 MANIFEST 打印后续步骤
-./tool/mycfg-post --apply   # 在用户图形会话中执行，修复权限与 tmux 链接，并在支持时关闭 GTK 最近文件记录。systemctl 命令仍需自己跑
+./tool/mycfg-post           # 只打印后续步骤和计划，不改运行态
+./tool/mycfg-post --apply   # 在用户图形会话中执行：修复权限与 tmux 链接、关闭 GTK 最近文件记录；Noctalia IPC 可用时定向合并顶栏入口并先备份。systemctl 命令仍需自己跑
 ```
+
+`install.sh --apply` 结尾只以计划模式运行收尾，不会自动做 Noctalia IPC 合并；要落地必须在安装后单独运行 `./tool/mycfg-post --apply`。
 
 若 `~/.tmux.conf` 或 `~/.tmux.conf.local` 已有其他配置，收尾脚本会保留原文件，执行其余收尾步骤，并提示 tmux 链接待处理。需要切换到仓库的 tmux 配置时，可以先备份并移走冲突的入口，再运行 `./tool/mycfg-post --apply`。
 
@@ -175,7 +177,7 @@ greetd 的两个文件（`/etc/greetd/config.toml`、`/etc/pam.d/greetd`）装�
   cp ~/.local/state/noctalia/settings.toml noctalia/settings.toml
   ```
 
-- 升级已有机器时，`install.sh` 收尾的 `tool/mycfg-post --apply` 会在 Noctalia IPC 可用时调用 `tool/mycfg-noctalia-entry apply`，只定向合并顶栏「桌面管理」入口和退役的防休眠快捷项，先写入备份再逐项校验，其他顶栏部件、顺序、布局和快捷方式不动。没有 IPC 时安装仍成功，并打印登录后要跑的命令；不会写整份旧 state。备份默认在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/noctalia-entry/`。
+- 升级已有机器时，先 `./install.sh --apply` 复制清单文件；它结尾只以计划模式运行 `tool/mycfg-post`，不会合并 Noctalia 运行态。之后单独运行 `./tool/mycfg-post --apply`，才会在 Noctalia IPC 可用时调用 `tool/mycfg-noctalia-entry apply`，只定向合并顶栏「桌面管理」入口和退役的防休眠快捷项，先写入备份再逐项校验，其他顶栏部件、顺序、布局和快捷方式不动。没有 IPC 时安装仍成功，并打印登录后要跑的命令；不会写整份旧 state。备份默认在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/noctalia-entry/`。
 
 - overview 背景要 `backdrop.enabled=true`（config 和 state 两处都要）+ niri 里 `match namespace="^noctalia-backdrop"`
 - 声明式的值"不生效"时，先 grep state 那份

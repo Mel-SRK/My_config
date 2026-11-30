@@ -106,7 +106,7 @@ elif [[ "$apply" -eq 1 ]]; then
   fi
 else
   echo
-  echo 'Noctalia 入口：--apply 时通过 IPC 定向合并桌面管理入口和旧防休眠快捷项，并先写入备份。'
+  echo 'Noctalia 入口预览：本次不改运行态；安装后运行 tool/mycfg-post --apply 才会经 IPC 定向合并并先写入备份。'
 fi
 
 recent_files_key=(org.gnome.desktop.privacy remember-recent-files)

@@ -144,6 +144,10 @@ def mime_defaults(tmp, home, env, cli):
     for name in ("old", "new"):
         desktop(name, "text/plain")
     desktop("partial", "text/html")
+    (applications / "duplicate.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Duplicate\nExec=/usr/bin/true\n"
+        "StartupWMClass=Duplicate\nStartupWMClass=duplicate\n"
+        "MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;\n")
     mime = home / ".config/mimeapps.list"
     mime.write_text("[Default Applications]\ntext/plain=old.desktop;\napplication/zip=other.desktop;\n"
                     "[Added Associations]\ntext/plain=external.desktop;\n")
@@ -157,8 +161,8 @@ def mime_defaults(tmp, home, env, cli):
     web = next(item for item in status["types"] if item["name"] == "text/html")
     available = {item["id"] for item in web["available"]}
     assert "partial.desktop" not in available
-    assert {"google-chrome.desktop", "firefox.desktop"} <= available
-    passed("真实 xdg-mime 查询验证单类型默认，网页组候选必须声明全部键")
+    assert {"google-chrome.desktop", "firefox.desktop", "duplicate.desktop"} <= available
+    passed("真实 xdg-mime 查询验证单类型默认，网页组候选必须声明全部键，重复字段可读")
 
     mime.write_text("[Default Applications]\nx-scheme-handler/https=firefox.desktop;\n"
                     "application/zip=other.desktop;\n"
@@ -169,7 +173,7 @@ def mime_defaults(tmp, home, env, cli):
     assert [item["mime"] for item in preview["changes"]] == [
         "text/html", "x-scheme-handler/http", "inode/directory", "x-scheme-handler/mailto",
     ]
-    assert preview["kept"] == [{"mime": "x-scheme-handler/https", "app": "google-chrome.desktop"}]
+    assert preview["kept"] == [{"mime": "x-scheme-handler/https", "app": "firefox.desktop"}]
     assert mime.read_text() == snapshot
     applied = cli("mime-defaults", "--apply")
     assert applied["applied"] is True
@@ -198,12 +202,63 @@ def mime_defaults(tmp, home, env, cli):
     assert mail["current"] == "org.mozilla.Thunderbird.desktop"
     passed("新装只补缺失的 MIME 键，保留用户明确设置与其他组，重复安装无变化")
 
+    data_mime = applications / "mimeapps.list"
+    mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
+    data_mime.write_text("[Default Applications]\nx-scheme-handler/https=firefox.desktop;\n")
+    preview = cli("mime-defaults")
+    assert preview["kept"] == [{"mime": "x-scheme-handler/https", "app": "firefox.desktop"}]
+    assert "x-scheme-handler/https" not in [item["mime"] for item in preview["changes"]]
+    data_snapshot = data_mime.read_text()
+    applied = cli("mime-defaults", "--apply")
+    assert applied["applied"] is True and data_mime.read_text() == data_snapshot
+    assert "x-scheme-handler/https=" not in mime.read_text()
+    web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+    assert {item["mime"]: item["current"] for item in web["currents"]}["x-scheme-handler/https"] == "firefox.desktop"
+    passed("旧 XDG_DATA_HOME 显式默认保留，kept 报告实际 Firefox")
+    data_mime.unlink()
+
+    data_scoped = applications / "niri-mimeapps.list"
+    data_scoped.write_text("[Default Applications]\ntext/html=firefox.desktop;\n")
+    mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
+    preview = cli("mime-defaults")
+    assert preview["kept"] == [{"mime": "text/html", "app": "firefox.desktop"}]
+    data_scoped_snapshot = data_scoped.read_text()
+    applied = cli("mime-defaults", "--apply")
+    assert applied["applied"] is True and data_scoped.read_text() == data_scoped_snapshot
+    assert "text/html=" not in mime.read_text()
+    web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+    assert {item["mime"]: item["current"] for item in web["currents"]}["text/html"] == "firefox.desktop"
+    passed("XDG_DATA_HOME 桌面专属显式默认保留")
+    data_scoped.unlink()
+
+    legacy = applications / "defaults.list"
+    legacy.write_text("[Default Applications]\ntext/html=firefox.desktop;\n")
+    mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
+    preview = cli("mime-defaults")
+    assert preview["kept"] == [{"mime": "text/html", "app": "firefox.desktop"}]
+    legacy_snapshot = legacy.read_text()
+    applied = cli("mime-defaults", "--apply")
+    assert applied["applied"] is True and legacy.read_text() == legacy_snapshot
+    assert "text/html=" not in mime.read_text()
+    web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+    assert {item["mime"]: item["current"] for item in web["currents"]}["text/html"] == "firefox.desktop"
+    passed("旧 defaults.list 显式默认保留，不写通用用户配置")
+    legacy.unlink()
+
     m = cli("mime-status")
+    web = next(item for item in m["types"] if item["name"] == "text/html")
+    mixed = {item["mime"]: item["current"] for item in web["currents"]}
+    assert len(set(mixed.values())) > 1
     cli("mime-set", m["revision"], "text/html", "firefox.desktop")
     text = mime.read_text()
     for key in ("text/html", "x-scheme-handler/http", "x-scheme-handler/https"):
         assert f"{key}=firefox.desktop;" in text
-    passed("一次网页组选择同时写入 http/https/HTML，保留完整回退顺序")
+    web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+    assert {item["mime"]: item["current"] for item in web["currents"]} == {
+        "text/html": "firefox.desktop", "x-scheme-handler/http": "firefox.desktop",
+        "x-scheme-handler/https": "firefox.desktop",
+    }
+    passed("网页组混合时一次选择统一 http/https/HTML，保留完整回退顺序")
 
     scoped = home / ".config/niri-mimeapps.list"
     mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
@@ -219,6 +274,28 @@ def mime_defaults(tmp, home, env, cli):
     assert mime.read_text() == "[Default Applications]\napplication/zip=other.desktop;\n"
     assert cli("mime-status")["file"] == str(scoped)
     passed("桌面特定 mimeapps 优先，补齐只写实际读取的文件，通用文件不变")
+
+    # 无图形会话：不猜 niri，只读写通用文件；专属文件留给对应桌面环境。
+    mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
+    scoped.write_text("[Default Applications]\ntext/html=firefox.desktop;\n")
+    desktop_context = env.pop("XDG_CURRENT_DESKTOP")
+    try:
+        preview = cli("mime-defaults")
+        assert preview["file"] == str(mime)
+        assert "text/html" in [item["mime"] for item in preview["changes"]]
+        assert preview["kept"] == []
+        assert "text/html=firefox.desktop;" in scoped.read_text()
+        applied = cli("mime-defaults", "--apply")
+        assert applied["applied"] is True
+        assert "text/html=google-chrome.desktop;" in mime.read_text()
+        assert scoped.read_text() == "[Default Applications]\ntext/html=firefox.desktop;\n"
+        web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+        assert {item["mime"]: item["current"] for item in web["currents"]}["text/html"] == "google-chrome.desktop"
+    finally:
+        env["XDG_CURRENT_DESKTOP"] = desktop_context
+    web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+    assert {item["mime"]: item["current"] for item in web["currents"]}["text/html"] == "firefox.desktop"
+    passed("无 XDG_CURRENT_DESKTOP 时只读写通用 mimeapps.list，专属文件保留")
 
     scoped.unlink()
     mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
@@ -249,6 +326,38 @@ def mime_defaults(tmp, home, env, cli):
     assert "未声明" in skipped["inode/directory"]
     assert "inode/directory=" not in mime.read_text()
     passed("候选未安装或未声明时跳过对应键，不写占位默认")
+
+    chrome = Path("/usr/share/applications/google-chrome.desktop")
+    if chrome.is_file() and shutil.which("xdg-mime"):
+        real_home = tmp / "real-home"
+        real_env = env | {
+            "HOME": str(real_home), "XDG_CONFIG_HOME": str(real_home / ".config"),
+            "XDG_DATA_HOME": str(real_home / ".local/share"),
+            "XDG_STATE_HOME": str(real_home / ".local/state"),
+            "XDG_DATA_DIRS": "/usr/local/share:/usr/share", "XDG_CURRENT_DESKTOP": "niri",
+        }
+        helper = root / "local/bin/mycfg-desktop"
+        preview = subprocess.run([helper, "mime-defaults"], env=real_env, text=True,
+                                 capture_output=True, timeout=20)
+        assert preview.returncode == 0, (preview.stdout, preview.stderr)
+        preview_data = json.loads(preview.stdout)
+        web_changes = {item["mime"]: item["app"] for item in preview_data["changes"]}
+        for key in ("text/html", "x-scheme-handler/http", "x-scheme-handler/https"):
+            assert web_changes.get(key) == "google-chrome.desktop"
+        assert preview_data["kept"] == [] and preview_data["skipped"] == []
+        assert not (real_home / ".config/mimeapps.list").exists()
+        applied = subprocess.run([helper, "mime-defaults", "--apply"], env=real_env, text=True,
+                                 capture_output=True, timeout=20)
+        assert applied.returncode == 0, (applied.stdout, applied.stderr)
+        text = (real_home / ".config/mimeapps.list").read_text()
+        for key in ("text/html", "x-scheme-handler/http", "x-scheme-handler/https"):
+            assert f"{key}=google-chrome.desktop;" in text
+            query = subprocess.run(["xdg-mime", "query", "default", key], env=real_env,
+                                   text=True, capture_output=True, timeout=10)
+            assert query.returncode == 0 and query.stdout.strip() == "google-chrome.desktop"
+        passed("本机真实 Chrome desktop 在空 HOME 预览和 --apply 后网页三项均为 Chrome")
+    else:
+        print("ok 真实 Chrome desktop 不存在，跳过本机 Chrome 验证 # SKIP")
     assert "google-chrome" in (root / "packages/foreign.txt").read_text().splitlines()
 
 

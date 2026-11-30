@@ -10,7 +10,7 @@ Noctalia 5.6 的控制中心侧栏只提供内置标签。插件入口可放在�
 
 ### 已有图形会话
 
-从该会话的终端和部署用的 My_config checkout 操作。下面按清单的默认路径安装；自定义路径时使用会话实际读到的配置和插件目录。`install.sh --apply` 和 `tool/mycfg-post --apply` 会在 Noctalia IPC 可用时自动执行本节的定向合并，并在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/noctalia-entry/` 留下变更项备份。IPC 不可用时两者仍正常结束，只打印下面这段手工命令；不会整份覆盖运行态。需要手工操作时：
+从该会话的终端和部署用的 My_config checkout 操作。下面按清单的默认路径安装；自定义路径时使用会话实际读到的配置和插件目录。`install.sh --apply` 只复制清单文件，结尾以计划模式运行 `tool/mycfg-post`，不会合并 Noctalia 运行态。安装完成后单独运行 `tool/mycfg-post --apply`：它在 Noctalia IPC 可用时执行本节的定向合并，并在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/noctalia-entry/` 留下变更项备份。IPC 不可用时安装和收尾都正常结束，只打印下面这段手工命令；不会整份覆盖运行态。需要手工操作时：
 
 先核对本机的 `config.toml`。若有自定义声明，只合并仓库的 `[bar.default].start` 和防休眠快捷项变更。其余情况可用下面的命令直接更新清单管理的文件。
 
@@ -57,7 +57,7 @@ fi
 ## 三页的行为
 
 - **显示**读取 kanshi 的活动档位及 Niri 的实际模式、缩放、位置、旋转和 VRR。档位编辑写入已有的 `kanshi/config`，只改所选档位和连接器的参数。位置使用逻辑像素。已连接的屏幕使用 Niri 列出的同尺寸刷新率，离线屏幕使用配置中已有的同尺寸模式。每个档位必须保留一个启用输出，启用输出的位置不能重叠。
-- **桌面集成**显示 niri 的 Portal 配置顺序，预选顺序中已安装的第一个后端。文件选择与屏幕共享分别保存，单项保存会替换该接口的顺序。屏幕共享提供「Niri 优先，GNOME 后备」（`niri;gnome;`）和「仅 GNOME」（`gnome;`）两个预设；一次选择写入完整顺序，缺少候选的预设不可选。旧的单值 `niri;` 也能通过预设显式恢复为 `niri;gnome;`。手写顺序只有明确操作才改变，GNOME 是启动时后备和手动退路。保存后等 Portal 前端下次启动，正在使用的对话框或共享可以正常结束。面板显示配置顺序、候选可用性和待生效状态，提供可见的活动请求和共享线索；前端启动时间可用时，显示它与配置写入的先后。实际交互由发起请求的应用验证。默认应用页显示 PDF、PNG、纯文本、网页链接与 HTML、目录和邮件的实际默认可选项。网页组一次写入 `text/html`、`x-scheme-handler/http`、`x-scheme-handler/https`，不会拆成三个互相冲突的选择；候选必须同时声明这三个键。首次安装只补用户文件里缺失的 MIME 键，已有选择保留（包括本机 Thunderbird 生成的 `userapp-*` 邮件句柄）；空环境用可移植的 `org.mozilla.Thunderbird.desktop`，目录用 `org.gnome.Nautilus.desktop`，网页用已记录在 `packages/foreign.txt` 的 `google-chrome.desktop`。写入沿用单键更新和 `xdg-mime` 复核，不整份覆盖 `mimeapps.list`；桌面特定的 `*-mimeapps.list` 存在时优先写该文件。`Mod+E` 仍由 niri 直接启动 `nautilus --new-window`。「主题设置」打开 Noctalia 自带设置。 [屏幕共享验收与回退](screencast-acceptance.md) · [Portal 路由规则](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)
+- **桌面集成**显示 niri 的 Portal 配置顺序，预选顺序中已安装的第一个后端。文件选择与屏幕共享分别保存，单项保存会替换该接口的顺序。屏幕共享提供「Niri 优先，GNOME 后备」（`niri;gnome;`）和「仅 GNOME」（`gnome;`）两个预设；一次选择写入完整顺序，缺少候选的预设不可选。旧的单值 `niri;` 也能通过预设显式恢复为 `niri;gnome;`。手写顺序保持到明确选预设为止，此时完整顺序会被预设替换；GNOME 是启动时后备和手动退路。保存后等 Portal 前端下次启动，正在使用的对话框或共享可以正常结束。面板显示配置顺序、候选可用性和待生效状态，提供可见的活动请求和共享线索；前端启动时间可用时，显示它与配置写入的先后。实际交互由发起请求的应用验证。默认应用页显示 PDF、PNG、纯文本、网页链接与 HTML、目录和邮件的实际默认可选项。网页组一次写入 `text/html`、`x-scheme-handler/http`、`x-scheme-handler/https`，不会拆成三个互相冲突的选择；候选必须同时声明这三个键。首次安装只补用户文件里缺失的 MIME 键，已有选择保留（包括本机 Thunderbird 生成的 `userapp-*` 邮件句柄）；空环境用可移植的 `org.mozilla.Thunderbird.desktop`，目录用 `org.gnome.Nautilus.desktop`，网页用已记录在 `packages/foreign.txt` 的 `google-chrome.desktop`。写入沿用单键更新和 `xdg-mime` 复核，不整份覆盖 `mimeapps.list`；桌面特定的 `*-mimeapps.list` 存在时优先写该文件。已有用户的 `XDG_CONFIG_HOME` 及 `XDG_DATA_HOME/applications` 下当前桌面的、通用的 `mimeapps.list` 和旧 `defaults.list` 显式默认都会保留；系统关联和 `mimeinfo.cache` 不算用户显式选择，仍可被预设补齐。未设置 `XDG_CURRENT_DESKTOP`（TTY/无图形会话）时只读写通用 `mimeapps.list`，不猜 niri，也不改当前桌面专属文件；图形会话按实际桌面上下文选择目标、保护已有键并用同一上下文校验。`Mod+E` 仍由 niri 直接启动 `nautilus --new-window`。「主题设置」打开 Noctalia 自带设置。 [屏幕共享验收与回退](screencast-acceptance.md) · [Portal 路由规则](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)
 - **维护**运行现有同步、软件包和待迁移检查，显示漂移条目及显示、Portal 的文件差异。这里的回退入口会打开对应页，供你查看状态和确认回退。
 
 ## 一键切换显示档位
