@@ -105,3 +105,39 @@ for file in "$ROOT"/migrations/*.sh; do
 done
 [[ "$violations" -eq 0 ]] || fail '仓库里的迁移都是 0644 且无 shebang'
 pass '仓库里的迁移都是 0644 且无 shebang'
+
+xwayland_migration=20261130164000-prune-xwayland-display.sh
+env_dir="$tmp/home/.config/environment.d"
+legacy="$env_dir/xwayland-satellite.conf"
+mkdir -p "$env_dir" "$tmp/xwayland-repo/migrations"
+repo="$tmp/xwayland-repo"
+cp -- "$ROOT/migrations/$xwayland_migration" "$repo/migrations/"
+cat > "$tmp/retired-display.conf" <<'EOF'
+# Let X11/AWT/Swing apps find xwayland-satellite under niri.
+# Used by apps like HMCL that still need an X11 DISPLAY.
+DISPLAY=:0
+EOF
+
+state="$tmp/xwayland-new"
+run run --apply >/dev/null
+[[ ! -e "$legacy" && -f "$state/$xwayland_migration" ]] || fail '新装没有旧 DISPLAY 配置'
+pass '新装没有旧 DISPLAY 配置'
+
+state="$tmp/xwayland-managed"
+cp -- "$tmp/retired-display.conf" "$legacy"
+run run --apply >/dev/null
+[[ ! -e "$legacy" && -f "$state/$xwayland_migration" ]] || fail '升级只清理原样的旧 DISPLAY 配置'
+pass '升级只清理原样的旧 DISPLAY 配置'
+
+state="$tmp/xwayland-edited"
+printf 'DISPLAY=:9\n' > "$legacy"
+out=$(run run --apply)
+assert_eq 'DISPLAY=:9' "$(cat "$legacy")" '保留用户编辑过的 DISPLAY 配置'
+[[ "$out" == *保留* ]] || fail '报告保留了修改过的旧文件'
+pass '报告保留了修改过的旧文件'
+
+state="$tmp/xwayland-symlink"
+ln -sf -- "$tmp/retired-display.conf" "$legacy"
+run run --apply >/dev/null
+[[ -L "$legacy" ]] || fail '即使内容一致也保留旧配置的符号链接'
+pass '即使内容一致也保留旧配置的符号链接'

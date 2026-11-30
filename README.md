@@ -88,7 +88,7 @@ Orca 内的 `Ctrl+W` 会关闭应用标签页，窗口操作使用上面的 `<le
 
 ```shell
 # 1. 装包
-sudo pacman -S niri noctalia kanshi greetd extra/noctalia-greeter xwayland-satellite kitty nautilus tmux neovim \
+sudo pacman -S niri noctalia kanshi greetd extra/noctalia-greeter xwayland-satellite xorg-xwayland kitty nautilus tmux neovim \
                zsh fcitx5 fcitx5-chinese-addons fcitx5-qt fcitx5-gtk \
                swaybg firejail pwndbg qt6ct ttf-cascadia-code-nerd eza fzf bat git-delta xdg-utils
 # 非官方仓库：oh-my-zsh-git（提供 /usr/share/oh-my-zsh）、fuck（= thefuck）
@@ -221,7 +221,21 @@ ThinkPad Fn+麦克风键默认的 `audio-micmute` trigger 状态不同步，这�
 
 ## Java / X11 应用
 
-`environment.d/java-awt.conf` 给 `_JAVA_AWT_WM_NONREPARENTING=1`（niri 这种非重父化合成器下防 Swing 窗口空白），`environment.d/xwayland-satellite.conf` 给 `DISPLAY=:0`，让 HMCL 这类还依赖 X11 的程序找到 xwayland-satellite。
+`niri-session` 通过用户服务启动 `niri --session`。Niri 选择可用的 X11 显示编号，将 `DISPLAY` 传给它启动的程序，并在会话启动时导入用户 systemd 和 D-Bus。首次有 X11 客户端连接时，Niri 按需启动 `xwayland-satellite` 和 XWayland，因此新装需要 `xwayland-satellite` 与 `xorg-xwayland` 两个包。HMCL 的包装器和应用菜单入口都继承会话的 `DISPLAY`。`environment.d/java-awt.conf` 和包装器为 Java 设置 `_JAVA_AWT_WM_NONREPARENTING=1`，避免 Swing 窗口空白。 [Niri 的 XWayland 集成](https://niri-wm.github.io/niri/Xwayland.html) · [Niri 26.04 会话导出](https://github.com/niri-wm/niri/blob/v26.04/src/main.rs)
+
+从有固定编号的版本升级时，先备份 `~/.local/bin/hmcl-bin` 和已有的 `~/.config/environment.d/xwayland-satellite.conf`。运行 `./install.sh --apply` 更新包装器，再按[迁移流程](#迁移)执行 `tool/mycfg-migrate run --apply`。普通安装是覆盖复制，旧文件由迁移清理。迁移仅删除与仓库退役版内容一致的普通文件。内容有改动的文件和符号链接会保留，需手动检查它们是否仍为 Niri 设置固定编号。
+
+已有机器可用 `journalctl --user -u niri.service -b -g 'listening on X11 socket'` 查 Niri 选择的编号，用 `systemctl --user is-enabled xwayland-satellite.service` 和 `systemctl --user is-active xwayland-satellite.service` 查旧单元。若它是为 Niri 单独启用的，运行 `systemctl --user disable xwayland-satellite.service` 可取消下次启动。若仍有应用连着旧服务，等退出这些应用或结束旧会话后再停服务。其他合成器使用的服务应按其会话配置处理。
+
+当前 Niri 会话中，可以让 Niri 的子进程用它自己的 `DISPLAY` 更新服务启动环境，无需重启合成器或已有的 X11 客户端。在该 Niri 会话的终端运行：
+
+```shell
+niri msg action spawn -- dbus-update-activation-environment --systemd DISPLAY
+systemctl --user show-environment | grep '^DISPLAY='
+systemd-run --user --wait --pipe --collect /usr/bin/xprop -root
+```
+
+导入命令由 Niri 异步启动。核对 systemd 中的编号与当前 Niri 日志一致后，再启动新的应用。如果只需回退包装器，复制备份到 `~/.local/bin/hmcl-bin` 即可。如果只需撤销旧单元的停用，在确认原单元曾启用、且它使用的编号可用后运行 `systemctl --user enable --now xwayland-satellite.service`。恢复备份的环境文件会在用户管理器下次读取 `environment.d` 时重新提供原值。若再次登录 Niri，会话启动仍会导出 Niri 自行选出的编号。
 
 ## CTF 样本沙箱（ctfdbg / ctfrun）
 
