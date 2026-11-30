@@ -54,7 +54,7 @@ niri（`Super` 即 Mod）：
 
 截图分两套：`Print` 系走 niri 内置，快，适合立刻要图；`Mod+Shift+S` 和 `Mod+Shift+O` 的选区也走 niri 截图 UI（选区期间冻结画面，grim + slurp 是实时画面，不冻结），选完再由 satty 标注或 tesseract 识别。`Mod+Shift+S` 存盘到 `~/Pictures/Screenshots`，只保留最近 200 张（`SCREENSHOT_KEEP` 可改，0 = 不清理），niri 自带 `Print` 存的图也计入。脚本在 `local/bin/screenshot-annotate`、`local/bin/ocr-region`。
 
-Manggo 的截图快捷键通过本地 Tesseract 识别选区。应用内截图使用 wlr Portal，屏幕共享在 Portal 启动时按 `niri;gnome;` 选择后端。 [Manggo 安装与故障处理](docs/manggo.md) · [屏幕共享验收与回退](docs/screencast-acceptance.md)
+Manggo 的截图快捷键通过本地 Tesseract 识别选区。应用内截图使用 wlr Portal，屏幕共享在 Portal 启动时按 `niri;gnome;`（Niri 优先、GNOME 后备）选择后端；面板预设可切到「仅 GNOME」，不会丢掉手写顺序。 [Manggo 安装与故障处理](docs/manggo.md) · [屏幕共享验收与回退](docs/screencast-acceptance.md)
 
 tmux：前缀 `Ctrl+x`（连按两次透传字面 `Ctrl+x`；另有兼容前缀 `Ctrl+b`）。新建窗口 `Ctrl+x` `c`，横向分割 `-`，纵向 `|`。默认开鼠标，选中即复制到系统剪贴板。
 

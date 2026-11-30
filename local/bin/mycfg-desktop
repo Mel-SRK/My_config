@@ -49,7 +49,7 @@ def arguments():
     cmd = commands.add_parser("portal-set", help="保存独立 Portal 路由，等待前端下次启动")
     cmd.add_argument("revision")
     cmd.add_argument("interface", choices=integration.PORTAL_INTERFACES)
-    cmd.add_argument("backend")
+    cmd.add_argument("backend", help="后端名；ScreenCast 也接受 niri-priority / gnome-only 完整顺序预设")
     commands.add_parser("portal-restore", help="恢复最近一次 Portal 修改").add_argument("revision")
     cmd = commands.add_parser("mime-set", help="修改一个 MIME 类型（网页组一次覆盖 http/https/HTML）的默认应用")
     cmd.add_argument("revision")

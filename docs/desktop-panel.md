@@ -57,7 +57,7 @@ fi
 ## 三页的行为
 
 - **显示**读取 kanshi 的活动档位及 Niri 的实际模式、缩放、位置、旋转和 VRR。档位编辑写入已有的 `kanshi/config`，只改所选档位和连接器的参数。位置使用逻辑像素。已连接的屏幕使用 Niri 列出的同尺寸刷新率，离线屏幕使用配置中已有的同尺寸模式。每个档位必须保留一个启用输出，启用输出的位置不能重叠。
-- **桌面集成**显示 niri 的 Portal 配置顺序，预选顺序中已安装的第一个后端。文件选择与屏幕共享分别保存，单项保存会替换该接口的顺序。保存后等 Portal 前端下次启动，正在使用的对话框或共享可以正常结束。面板提供可见的活动请求和共享线索。前端启动时间可用时，面板会显示它与配置写入的先后。实际交互由发起请求的应用验证。默认应用页显示 PDF、PNG、纯文本、网页链接与 HTML、目录和邮件的实际默认可选项。网页组一次写入 `text/html`、`x-scheme-handler/http`、`x-scheme-handler/https`，不会拆成三个互相冲突的选择；候选必须同时声明这三个键。首次安装只补用户文件里缺失的 MIME 键，已有选择保留（包括本机 Thunderbird 生成的 `userapp-*` 邮件句柄）；空环境用可移植的 `org.mozilla.Thunderbird.desktop`，目录用 `org.gnome.Nautilus.desktop`，网页用已记录在 `packages/foreign.txt` 的 `google-chrome.desktop`。写入沿用单键更新和 `xdg-mime` 复核，不整份覆盖 `mimeapps.list`；桌面特定的 `*-mimeapps.list` 存在时优先写该文件。`Mod+E` 仍由 niri 直接启动 `nautilus --new-window`。「主题设置」打开 Noctalia 自带设置。 [屏幕共享验收与回退](screencast-acceptance.md) · [Portal 路由规则](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)
+- **桌面集成**显示 niri 的 Portal 配置顺序，预选顺序中已安装的第一个后端。文件选择与屏幕共享分别保存，单项保存会替换该接口的顺序。屏幕共享提供「Niri 优先，GNOME 后备」（`niri;gnome;`）和「仅 GNOME」（`gnome;`）两个预设；一次选择写入完整顺序，缺少候选的预设不可选。旧的单值 `niri;` 也能通过预设显式恢复为 `niri;gnome;`。手写顺序只有明确操作才改变，GNOME 是启动时后备和手动退路。保存后等 Portal 前端下次启动，正在使用的对话框或共享可以正常结束。面板显示配置顺序、候选可用性和待生效状态，提供可见的活动请求和共享线索；前端启动时间可用时，显示它与配置写入的先后。实际交互由发起请求的应用验证。默认应用页显示 PDF、PNG、纯文本、网页链接与 HTML、目录和邮件的实际默认可选项。网页组一次写入 `text/html`、`x-scheme-handler/http`、`x-scheme-handler/https`，不会拆成三个互相冲突的选择；候选必须同时声明这三个键。首次安装只补用户文件里缺失的 MIME 键，已有选择保留（包括本机 Thunderbird 生成的 `userapp-*` 邮件句柄）；空环境用可移植的 `org.mozilla.Thunderbird.desktop`，目录用 `org.gnome.Nautilus.desktop`，网页用已记录在 `packages/foreign.txt` 的 `google-chrome.desktop`。写入沿用单键更新和 `xdg-mime` 复核，不整份覆盖 `mimeapps.list`；桌面特定的 `*-mimeapps.list` 存在时优先写该文件。`Mod+E` 仍由 niri 直接启动 `nautilus --new-window`。「主题设置」打开 Noctalia 自带设置。 [屏幕共享验收与回退](screencast-acceptance.md) · [Portal 路由规则](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html)
 - **维护**运行现有同步、软件包和待迁移检查，显示漂移条目及显示、Portal 的文件差异。这里的回退入口会打开对应页，供你查看状态和确认回退。
 
 ## 一键切换显示档位
@@ -106,6 +106,6 @@ mycfg-desktop --help
 
 命令以 JSON 返回结果。修改时使用对应 `*-status` 的 `revision`，例如 `mycfg-desktop display-apply REVISION mobile eDP-1 on 60002 1.25 --position=0,0`。刷新率单位为毫赫兹。预览会让现有 kanshi 重载实机文件，并核对 Niri 实际参数。默认 20 秒内可用 `display-confirm ID` 保留并同步回仓库，或用 `display-cancel ID` 回退。`ID` 取自预览结果，也可从 `display-status` 查看。取消、超时和应用失败会恢复文件并重载 kanshi。一次性 systemd 用户定时器独立于面板运行。「恢复上一份」或 `display-restore REVISION` 同样先预览。
 
-`portal-set REVISION FileChooser gtk` 或 `portal-set REVISION ScreenCast gnome` 保存一个接口，`portal-restore REVISION` 回退最近一次保存。判断生效时以新启动的 Portal 和应用的实际对话框或共享结果为准。`mime-set REVISION text/plain APP.desktop` 保存一个默认应用，随后用 `xdg-mime` 核对。
+`portal-set REVISION FileChooser gtk` 或 `portal-set REVISION ScreenCast niri` 保存一个接口，`portal-restore REVISION` 回退最近一次保存。屏幕共享也可以用 `portal-set REVISION ScreenCast niri-priority` 保存 `niri;gnome;` 完整顺序，或用 `ScreenCast gnome-only` 保存 `gnome;`；后端名仍可作为单值写入。判断生效时以新启动的 Portal 和应用的实际对话框或共享结果为准。`mime-set REVISION text/plain APP.desktop` 保存一个默认应用，随后用 `xdg-mime` 核对。
 
 遇到并发改动，维护页会显示实机与仓库的差异。先核对两边并合并到所需版本，再刷新面板。自动回退冲突时错误消息附有恢复记录路径，原始和预览内容保存在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/desktop/`。

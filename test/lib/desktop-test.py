@@ -525,26 +525,49 @@ def main(tmp):
 
     descriptors = tmp / "portals"
     descriptors.mkdir()
+    portal_descriptors = {}
     for name, interfaces in {"gtk": ("FileChooser",), "gnome": ("FileChooser", "ScreenCast"),
                              "niri": ("ScreenCast",), "wlr": ("ScreenCast",)}.items():
         qualified = ";".join(f"org.freedesktop.impl.portal.{item}" for item in interfaces)
-        (descriptors / f"{name}.portal").write_text(
-            f"[portal]\nDBusName=org.freedesktop.impl.portal.desktop.{name}\nInterfaces={qualified};\n"
-        )
+        portal_descriptors[name] = (
+            f"[portal]\nDBusName=org.freedesktop.impl.portal.desktop.{name}\nInterfaces={qualified};\n")
+        (descriptors / f"{name}.portal").write_text(portal_descriptors[name])
     (tmp / "portal-start").write_text(str(portal.stat().st_mtime_ns // 1000 - 100000000))
     p = cli("portal-status")
     assert p["casts"] == 1 and p["requests"] and p["sessions"] and p["pending"]
     screen = next(item for item in p["interfaces"] if item["name"] == "ScreenCast")
     assert screen["configured"] == "niri;gnome;" and screen["available"] == ["gnome", "niri", "wlr"]
+    assert screen["presets"] == [
+        {"id": "niri-priority", "label": "Niri 优先，GNOME 后备", "sequence": "niri;gnome;",
+         "missing": [], "available": True},
+        {"id": "gnome-only", "label": "仅 GNOME", "sequence": "gnome;", "missing": [], "available": True},
+    ]
     (descriptors / "niri.portal").unlink()
     missing = next(item for item in cli("portal-status")["interfaces"] if item["name"] == "ScreenCast")
     assert missing["configured"] == "niri;gnome;" and missing["available"] == ["gnome", "wlr"]
+    assert missing["presets"][0]["available"] is False and missing["presets"][0]["missing"] == ["niri"]
     cli("portal-set", p["revision"], "ScreenCast", "niri", ok=False)
+    cli("portal-set", p["revision"], "ScreenCast", "niri-priority", ok=False)
     assert portal.read_text() == base_portal
     cli("portal-set", p["revision"], "FileChooser", "wlr", ok=False)
     assert portal.read_text() == base_portal
-    cli("portal-set", p["revision"], "ScreenCast", "gnome")
+    (descriptors / "niri.portal").write_text(portal_descriptors["niri"])
+
+    cli("portal-set", p["revision"], "ScreenCast", "gnome-only")
     with_gnome = base_portal.replace("ScreenCast=niri;gnome;", "ScreenCast=gnome;")
+    assert portal.read_text() == portal_repo.read_text() == with_gnome
+    cli("portal-set", cli("portal-status")["revision"], "ScreenCast", "niri-priority")
+    assert portal.read_text() == portal_repo.read_text() == base_portal
+    cli("portal-restore", cli("portal-status")["revision"])
+    assert portal.read_text() == portal_repo.read_text() == with_gnome
+    cli("portal-set", cli("portal-status")["revision"], "ScreenCast", "niri")
+    with_niri = base_portal.replace("ScreenCast=niri;gnome;", "ScreenCast=niri;")
+    assert portal.read_text() == portal_repo.read_text() == with_niri
+    cli("portal-set", cli("portal-status")["revision"], "ScreenCast", "niri-priority")
+    assert portal.read_text() == portal_repo.read_text() == base_portal
+    passed("ScreenCast 预设保留完整顺序，gnome-only 后回到 niri;gnome;，旧 niri; 也可恢复预设")
+
+    cli("portal-set", p["revision"], "ScreenCast", "gnome")
     assert portal.read_text() == portal_repo.read_text() == with_gnome
     cli("portal-restore", cli("portal-status")["revision"])
     assert portal.read_text() == portal_repo.read_text() == base_portal

@@ -287,25 +287,48 @@ local function integrationPage()
         for _, errorText in ipairs(portal.provider_errors) do table.insert(rows, detail(errorText, "error")) end
         if not portal.synced then table.insert(rows, detail("Portal 配置有漂移，请先查看维护页。", "error")) end
         for _, item in ipairs(portal.interfaces) do
-            local opts = {}
-            for _, id in ipairs(item.available) do table.insert(opts, { id = id, label = id }) end
             local name = item.name
             local label = (name == "FileChooser" and "文件选择器" or "屏幕共享") .. " · " .. name
             local configured = item.configured ~= "" and item.configured or ("跟随 " .. portal.default)
-            local children = { heading(label), detail("配置顺序  " .. configured) }
+            local children = {
+                heading(label),
+                detail("配置顺序  " .. configured),
+                detail("候选  " .. (#item.available > 0 and table.concat(item.available, "、") or "无")),
+            }
             if name == "ScreenCast" then
-                table.insert(children, detail("niri 和 GNOME 支持单窗口。wlr 仅整屏。GNOME 还声明虚拟来源。"))
+                table.insert(children, detail(
+                    "niri 和 GNOME 支持单窗口。wlr 仅整屏。GNOME 是启动时后备和手动退路。"))
             end
-            local preferred
-            for id in item.configured:gmatch("[^;]+") do
-                if table.find(item.available, id) then
-                    preferred = id
-                    break
+            local presets = {}
+            local configuredPreset
+            for _, preset in ipairs(item.presets or {}) do
+                if preset.available then
+                    table.insert(presets, { id = preset.id, label = preset.label .. "  " .. preset.sequence })
+                    if preset.sequence == item.configured then configuredPreset = preset.id end
+                else
+                    table.insert(children, detail(preset.label .. " 不可选：缺少 " ..
+                        table.concat(preset.missing, "、"), "error"))
                 end
             end
-            table.insert(children, choiceRow(name, opts, item.configured:match("^([^;]+)"), function(value)
-                perform({ "portal-set", portal.revision, name, value })
-            end, busy == 0 and portal.synced, preferred))
+            if #presets > 0 then
+                table.insert(children, choiceRow(name .. "-preset", presets, configuredPreset,
+                    function(value)
+                        perform({ "portal-set", portal.revision, name, value })
+                    end, busy == 0 and portal.synced))
+            else
+                local opts = {}
+                for _, id in ipairs(item.available) do table.insert(opts, { id = id, label = id }) end
+                local preferred
+                for id in item.configured:gmatch("[^;]+") do
+                    if table.find(item.available, id) then
+                        preferred = id
+                        break
+                    end
+                end
+                table.insert(children, choiceRow(name, opts, item.configured:match("^([^;]+)"), function(value)
+                    perform({ "portal-set", portal.revision, name, value })
+                end, busy == 0 and portal.synced, preferred))
+            end
             table.insert(rows, card(children))
         end
         table.insert(rows, ui.row({ gap = 8 }, {

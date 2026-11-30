@@ -11,6 +11,12 @@ from storage import DISPLAY, PORTAL, Problem, diff, paired, read, revision, run,
 PORTAL_PREVIOUS = "portal-previous.json"
 PORTAL_PENDING = "portal-pending.json"
 PORTAL_INTERFACES = ("FileChooser", "ScreenCast")
+PORTAL_PRESETS = {
+    "ScreenCast": (
+        {"id": "niri-priority", "label": "Niri 优先，GNOME 后备", "order": ("niri", "gnome")},
+        {"id": "gnome-only", "label": "仅 GNOME", "order": ("gnome",)},
+    ),
+}
 PREFIX = "org.freedesktop.impl.portal."
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -111,6 +117,18 @@ def configured_portal(text):
     return parsed["preferred"]
 
 
+def portal_presets(interface, providers):
+    presets = []
+    for preset in PORTAL_PRESETS.get(interface, ()):
+        missing = [backend for backend in preset["order"] if backend not in providers[interface]]
+        presets.append({
+            "id": preset["id"], "label": preset["label"],
+            "sequence": ";".join(preset["order"]) + ";",
+            "missing": missing, "available": not missing,
+        })
+    return presets
+
+
 def settle_portal(workspace):
     record = workspace.load(PORTAL_PENDING)
     if record is None:
@@ -193,7 +211,8 @@ def portal_status(workspace):
     return {
         "interfaces": [
             {"name": interface, "configured": chosen.get(PREFIX + interface, ""),
-             "available": providers[interface]}
+             "available": providers[interface],
+             "presets": portal_presets(interface, providers)}
             for interface in PORTAL_INTERFACES
         ],
         "default": chosen.get("default", ""),
@@ -219,9 +238,18 @@ def portal_change(workspace, args, restore=False):
             configured_portal(after)
         else:
             providers, _ = available_portals()
-            if args.backend not in providers[args.interface]:
-                raise Problem(f"{args.backend} 未安装或未声明 {args.interface}")
-            after = set_key(before, "preferred", PREFIX + args.interface, args.backend + ";")
+            preset = next((item for item in portal_presets(args.interface, providers)
+                           if item["id"] == args.backend), None)
+            if preset is not None:
+                if preset["missing"]:
+                    raise Problem(
+                        f"{'、'.join(preset['missing'])} 未安装或未声明 {args.interface}，不能选择{preset['label']}")
+                sequence = preset["sequence"]
+            else:
+                if args.backend not in providers[args.interface]:
+                    raise Problem(f"{args.backend} 未安装或未声明 {args.interface}")
+                sequence = args.backend + ";"
+            after = set_key(before, "preferred", PREFIX + args.interface, sequence)
         if after == before:
             raise Problem("Portal 路由没有变化")
         workspace.save(PORTAL_PENDING, {
