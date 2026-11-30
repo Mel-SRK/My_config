@@ -120,12 +120,8 @@ animations {
 
 // Window rules
 window-rule {
-    match app-id=r#"^org\.wezfurlong\.wezterm$"#
-    default-column-width {}
-}
-
-window-rule {
     match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+    match app-id=r#"^google-chrome$"# title="^(Picture in picture|画中画)$"
     open-floating true
 }
 

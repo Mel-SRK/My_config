@@ -4,10 +4,12 @@ alacritty
 alsa-utils
 amd-ucode
 android-tools
+antigravity-cli
 archlinuxcn-keyring
 base
 base-devel
 bat
+bind
 binwalk
 blackarch-keyring
 blender
@@ -17,6 +19,7 @@ btop
 burpsuite
 checksec
 chromium
+claude-code
 cliphist
 cmake
 cups
@@ -43,6 +46,7 @@ firefox
 firefox-i18n-zh-cn
 firejail
 firewalld
+foot
 fprintd
 fuzzel
 fwupd
@@ -140,6 +144,7 @@ satty
 sdcc
 sddm
 seccomp-tools
+sl
 smartmontools
 socat
 sof-firmware

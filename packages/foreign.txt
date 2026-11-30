@@ -1,12 +1,14 @@
 android-apktool-bin
 app2unit
 cc-switch-bin
+chatgpt-desktop
 clash-verge-rev-bin
 deepseek-harness-desktop
 drawio-desktop-git
 drm_info-git
 fuck
 google-chrome
+grok-build-bin
 hermes-agent
 librepods
 linuxqq
@@ -14,6 +16,7 @@ linuxqq-wayland-fix
 manggo
 motrix-bin
 neofetch
+niri-screenshare
 ocs-desktop-bin
 pam-gnupg
 pass-secret-service

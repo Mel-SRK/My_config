@@ -341,18 +341,29 @@ def application_index(workspace):
                 entries[app_id] = {
                     "name": metadata.get("Name[zh_CN]", metadata.get("Name", app_id)),
                     "types": set(metadata.get("MimeType", "").split(";")),
+                    "exec": " ".join(metadata.get("Exec", "").split()),
+                    "no_display": metadata.get("NoDisplay", "").strip().lower() == "true",
                 }
             except (OSError, UnicodeError, ValueError, configparser.Error, KeyError):
                 continue
     return entries
 
 
-def mime_apps(workspace):
-    entries = application_index(workspace)
+def mime_apps(workspace, entries=None):
+    entries = application_index(workspace) if entries is None else entries
     matches = {}
     for mime in MIME_TYPES:
         wanted = set(mime_keys(mime))
-        matches[mime] = {app: item["name"] for app, item in entries.items() if wanted <= item["types"]}
+        candidates = [(app, item) for app, item in entries.items() if wanted <= item["types"]]
+        # 像 com.google.Chrome.desktop 这样同 Name/Exec 且标了 NoDisplay=true 的 Portal 别名，
+        # 在已有对应可见入口时不再重复列进下拉框；独立的 NoDisplay 处理程序（如 Okular）保留。
+        visible = {(item["name"], item["exec"]) for _, item in candidates
+                   if not item["no_display"] and item["exec"]}
+        matches[mime] = {
+            app: item["name"]
+            for app, item in candidates
+            if not (item["no_display"] and item["exec"] and (item["name"], item["exec"]) in visible)
+        }
     return matches
 
 
@@ -365,14 +376,19 @@ def mime_status(workspace):
     text = read(target, missing=True)
     if text is not None:
         ini(text)
-    options = mime_apps(workspace)
+    entries = application_index(workspace)
+    options = mime_apps(workspace, entries)
     types = []
     for mime, label in MIME_TYPES.items():
         currents = [{"mime": key, "current": mime_default(key)} for key in mime_keys(mime)]
+        available = dict(options[mime])
+        current = currents[0]["current"]
+        if current and current not in available and current in entries:
+            available[current] = entries[current]["name"]
         types.append({
-            "name": mime, "label": label, "current": currents[0]["current"],
+            "name": mime, "label": label, "current": current,
             "currents": currents,
-            "available": [{"id": app, "label": name} for app, name in options[mime].items()],
+            "available": [{"id": app, "label": name} for app, name in available.items()],
         })
     return {"revision": f"{target.name}:{revision(text)}", "file": str(target), "types": types}
 

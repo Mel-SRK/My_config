@@ -327,6 +327,23 @@ def mime_defaults(tmp, home, env, cli):
     assert "inode/directory=" not in mime.read_text()
     passed("候选未安装或未声明时跳过对应键，不写占位默认")
 
+    (fixture_apps / "com.google.Chrome.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=google-chrome.desktop\n"
+        "Exec=/usr/bin/true\nNoDisplay=true\n"
+        "MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;\n")
+    (fixture_apps / "okularApplication_pdf.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Okular\n"
+        "Exec=/usr/bin/true %U\nNoDisplay=true\n"
+        "MimeType=application/pdf;\n")
+    dedup_status = cli("mime-status")
+    web_ids = [item["id"] for item in next(t for t in dedup_status["types"] if t["name"] == "text/html")["available"]]
+    pdf_ids = [item["id"] for item in next(t for t in dedup_status["types"] if t["name"] == "application/pdf")["available"]]
+    assert "google-chrome.desktop" in web_ids and "com.google.Chrome.desktop" not in web_ids
+    assert "okularApplication_pdf.desktop" in pdf_ids
+    (fixture_apps / "com.google.Chrome.desktop").unlink()
+    (fixture_apps / "okularApplication_pdf.desktop").unlink()
+    passed("同 Name/Exec 的 NoDisplay 别名去重，独立 NoDisplay 处理程序保留")
+
     chrome = Path("/usr/share/applications/google-chrome.desktop")
     if chrome.is_file() and shutil.which("xdg-mime"):
         real_home = tmp / "real-home"
