@@ -133,6 +133,125 @@ def noctalia_post(tmp, home, env):
     passed("入口合并写入失败时保留整份运行态并给出重试命令")
 
 
+def mime_defaults(tmp, home, env, cli):
+    applications = home / ".local/share/applications"
+    applications.mkdir(parents=True)
+
+    def desktop(name, types):
+        (applications / f"{name}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/true\nMimeType={types};\n")
+
+    for name in ("old", "new"):
+        desktop(name, "text/plain")
+    desktop("partial", "text/html")
+    mime = home / ".config/mimeapps.list"
+    mime.write_text("[Default Applications]\ntext/plain=old.desktop;\napplication/zip=other.desktop;\n"
+                    "[Added Associations]\ntext/plain=external.desktop;\n")
+    m = cli("mime-status")
+    cli("mime-set", m["revision"], "text/plain", "new.desktop")
+    assert mime.read_text() == ("[Default Applications]\ntext/plain=new.desktop;old.desktop;\n"
+                                "application/zip=other.desktop;\n[Added Associations]\ntext/plain=external.desktop;\n")
+    status = cli("mime-status")
+    plain = next(item for item in status["types"] if item["name"] == "text/plain")
+    assert plain["current"] == "new.desktop"
+    web = next(item for item in status["types"] if item["name"] == "text/html")
+    available = {item["id"] for item in web["available"]}
+    assert "partial.desktop" not in available
+    assert {"google-chrome.desktop", "firefox.desktop"} <= available
+    passed("真实 xdg-mime 查询验证单类型默认，网页组候选必须声明全部键")
+
+    mime.write_text("[Default Applications]\nx-scheme-handler/https=firefox.desktop;\n"
+                    "application/zip=other.desktop;\n"
+                    "[Added Associations]\nx-scheme-handler/https=firefox.desktop;\n")
+    snapshot = mime.read_text()
+    preview = cli("mime-defaults")
+    assert preview["applied"] is False
+    assert [item["mime"] for item in preview["changes"]] == [
+        "text/html", "x-scheme-handler/http", "inode/directory", "x-scheme-handler/mailto",
+    ]
+    assert preview["kept"] == [{"mime": "x-scheme-handler/https", "app": "google-chrome.desktop"}]
+    assert mime.read_text() == snapshot
+    applied = cli("mime-defaults", "--apply")
+    assert applied["applied"] is True
+    text = mime.read_text()
+    assert "x-scheme-handler/https=firefox.desktop;" in text
+    for line in ("text/html=google-chrome.desktop;", "x-scheme-handler/http=google-chrome.desktop;",
+                 "inode/directory=org.gnome.Nautilus.desktop;",
+                 "x-scheme-handler/mailto=org.mozilla.Thunderbird.desktop;"):
+        assert line in text
+    assert "application/zip=other.desktop;" in text
+    assert "[Added Associations]\nx-scheme-handler/https=firefox.desktop;" in text
+    first = mime.read_text()
+    again = cli("mime-defaults", "--apply")
+    assert again["changes"] == [] and again["applied"] is False and mime.read_text() == first
+    status = cli("mime-status")
+    web = next(item for item in status["types"] if item["name"] == "text/html")
+    assert web["current"] == "google-chrome.desktop"
+    assert {item["mime"]: item["current"] for item in web["currents"]} == {
+        "text/html": "google-chrome.desktop",
+        "x-scheme-handler/http": "google-chrome.desktop",
+        "x-scheme-handler/https": "firefox.desktop",
+    }
+    directory = next(item for item in status["types"] if item["name"] == "inode/directory")
+    mail = next(item for item in status["types"] if item["name"] == "x-scheme-handler/mailto")
+    assert directory["current"] == "org.gnome.Nautilus.desktop"
+    assert mail["current"] == "org.mozilla.Thunderbird.desktop"
+    passed("新装只补缺失的 MIME 键，保留用户明确设置与其他组，重复安装无变化")
+
+    m = cli("mime-status")
+    cli("mime-set", m["revision"], "text/html", "firefox.desktop")
+    text = mime.read_text()
+    for key in ("text/html", "x-scheme-handler/http", "x-scheme-handler/https"):
+        assert f"{key}=firefox.desktop;" in text
+    passed("一次网页组选择同时写入 http/https/HTML，保留完整回退顺序")
+
+    scoped = home / ".config/niri-mimeapps.list"
+    mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
+    scoped.write_text("[Default Applications]\ntext/html=firefox.desktop;\n")
+    result = cli("mime-defaults", "--apply")
+    assert result["file"] == str(scoped)
+    text = scoped.read_text()
+    assert "text/html=firefox.desktop;" in text
+    for line in ("x-scheme-handler/http=google-chrome.desktop;", "x-scheme-handler/https=google-chrome.desktop;",
+                 "inode/directory=org.gnome.Nautilus.desktop;",
+                 "x-scheme-handler/mailto=org.mozilla.Thunderbird.desktop;"):
+        assert line in text
+    assert mime.read_text() == "[Default Applications]\napplication/zip=other.desktop;\n"
+    assert cli("mime-status")["file"] == str(scoped)
+    passed("桌面特定 mimeapps 优先，补齐只写实际读取的文件，通用文件不变")
+
+    scoped.unlink()
+    mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
+    system = tmp / "system/applications"
+    system.mkdir(parents=True)
+    (system / "mimeapps.list").write_text("[Default Applications]\ntext/html=firefox.desktop;\n")
+    env["XDG_DATA_DIRS"] = f"{tmp / 'files'}:{tmp / 'system'}"
+    web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+    assert web["current"] == "firefox.desktop"
+    result = cli("mime-defaults", "--apply")
+    assert {"mime": "text/html", "app": "google-chrome.desktop"} in result["changes"]
+    web = next(item for item in cli("mime-status")["types"] if item["name"] == "text/html")
+    assert web["current"] == "google-chrome.desktop"
+    passed("系统关联只作回退，用户文件补齐 Chrome 后实际默认随之切换")
+
+    fixture_apps = tmp / "files/applications"
+    (fixture_apps / "org.gnome.Nautilus.desktop").unlink()
+    (fixture_apps / "org.mozilla.Thunderbird.desktop").unlink()
+    mime.write_text("[Default Applications]\napplication/zip=other.desktop;\n")
+    result = cli("mime-defaults", "--apply")
+    skipped = {item["mime"]: item["reason"] for item in result["skipped"]}
+    assert "候选未安装" in skipped["inode/directory"]
+    assert "候选未安装" in skipped["x-scheme-handler/mailto"]
+    assert "inode/directory=" not in mime.read_text()
+    desktop("org.gnome.Nautilus", "application/zip")
+    result = cli("mime-defaults", "--apply")
+    skipped = {item["mime"]: item["reason"] for item in result["skipped"]}
+    assert "未声明" in skipped["inode/directory"]
+    assert "inode/directory=" not in mime.read_text()
+    passed("候选未安装或未声明时跳过对应键，不写占位默认")
+    assert "google-chrome" in (root / "packages/foreign.txt").read_text().splitlines()
+
+
 def main(tmp):
     home, repo, bin_dir = (tmp / name for name in ("home", "repo", "bin"))
     for folder in (home, repo, bin_dir, tmp / "run", tmp / "files"):
@@ -146,11 +265,29 @@ def main(tmp):
         "NIRI_SOCKET": str(tmp / "run/no-niri"),
         "XDG_DESKTOP_PORTAL_DIR": str(tmp / "portals"),
     }
+    applications = tmp / "files/applications"
+    applications.mkdir()
+    for app, types in {
+        "google-chrome.desktop": "text/html;x-scheme-handler/http;x-scheme-handler/https;",
+        "firefox.desktop": "text/html;x-scheme-handler/http;x-scheme-handler/https;",
+        "org.gnome.Nautilus.desktop": "inode/directory;",
+        "org.mozilla.Thunderbird.desktop": "x-scheme-handler/mailto;",
+    }.items():
+        (applications / app).write_text(
+            f"[Desktop Entry]\nType=Application\nName={app}\nExec=/usr/bin/true\nMimeType={types}\n")
     for name in ("niri", "kanshictl", "systemd-run", "systemctl", "busctl", "pacman", "noctalia"):
         script = bin_dir / name
         shutil.copyfile(root / "test/lib/desktop-mocks.py", script)
         script.chmod(0o755)
+    plan = subprocess.run([root / "install.sh"], env=env, text=True, capture_output=True, check=True)
+    assert "MIME 默认应用：将补齐" in plan.stdout
+    assert not (home / ".config/mimeapps.list").exists()
     subprocess.run([root / "install.sh", "--apply"], env=env, check=True, stdout=subprocess.DEVNULL)
+    seeded = (home / ".config/mimeapps.list").read_text()
+    for line in ("text/html=google-chrome.desktop;", "x-scheme-handler/http=google-chrome.desktop;",
+                 "x-scheme-handler/https=google-chrome.desktop;", "inode/directory=org.gnome.Nautilus.desktop;",
+                 "x-scheme-handler/mailto=org.mozilla.Thunderbird.desktop;"):
+        assert line in seeded
     destination = home / ".local/share/noctalia/plugins/mycfg-desktop"
     assert (destination / "plugin.toml").read_bytes() == (root / "noctalia/plugins/mycfg-desktop/plugin.toml").read_bytes()
     assert all((destination / script).exists() for script in ("panel.luau", "launcher.luau", "shortcut.luau"))
@@ -445,21 +582,7 @@ def main(tmp):
     portal_repo.write_text(with_wlr)
     passed("恢复中断的 Portal 写入并保留并发编辑，损坏配置无法覆盖")
 
-    applications = home / ".local/share/applications"
-    applications.mkdir(parents=True)
-    for name in ("old", "new"):
-        (applications / f"{name}.desktop").write_text(
-            f"[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/true\nMimeType=text/plain;\n"
-        )
-    mime = home / ".config/mimeapps.list"
-    mime.write_text("[Default Applications]\ntext/plain=old.desktop;\napplication/zip=other.desktop;\n"
-                    "[Added Associations]\ntext/plain=external.desktop;\n")
-    m = cli("mime-status")
-    cli("mime-set", m["revision"], "text/plain", "new.desktop")
-    assert mime.read_text() == ("[Default Applications]\ntext/plain=new.desktop;old.desktop;\n"
-                                "application/zip=other.desktop;\n[Added Associations]\ntext/plain=external.desktop;\n")
-    assert cli("mime-status")["types"][-1]["current"] == "new.desktop"
-    passed("真实 xdg-mime 查询验证默认应用，保留原选择和未管理类型")
+    mime_defaults(tmp, home, env, cli)
 
     checks = cli("maintenance")["checks"]
     assert all(check["state"] == "ok" for check in checks)

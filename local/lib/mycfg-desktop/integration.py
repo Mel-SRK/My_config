@@ -14,7 +14,24 @@ PORTAL_INTERFACES = ("FileChooser", "ScreenCast")
 PREFIX = "org.freedesktop.impl.portal."
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
-MIME_TYPES = {"application/pdf": "PDF 文档", "image/png": "PNG 图片", "text/plain": "纯文本"}
+MIME_TYPES = {
+    "application/pdf": "PDF 文档",
+    "image/png": "PNG 图片",
+    "text/plain": "纯文本",
+    "text/html": "网页链接与 HTML",
+    "inode/directory": "目录",
+    "x-scheme-handler/mailto": "邮件链接",
+}
+MIME_GROUP = {
+    "text/html": ("text/html", "x-scheme-handler/http", "x-scheme-handler/https"),
+}
+MIME_DEFAULT_APPS = {
+    "text/html": "google-chrome.desktop",
+    "x-scheme-handler/http": "google-chrome.desktop",
+    "x-scheme-handler/https": "google-chrome.desktop",
+    "inode/directory": "org.gnome.Nautilus.desktop",
+    "x-scheme-handler/mailto": "org.mozilla.Thunderbird.desktop",
+}
 
 
 def ini(text):
@@ -224,18 +241,28 @@ def portal_change(workspace, args, restore=False):
         return {"pending": True, "message": "配置已保存，待 Portal 前端下次启动，应用交互待验证"}
 
 
-def mime_file(workspace):
+def mime_keys(mime):
+    return MIME_GROUP.get(mime, (mime,))
+
+
+def mime_locations(workspace):
     location = Path(os.environ.get("XDG_CONFIG_HOME") or workspace.home / ".config")
+    scoped = []
     for desktop in os.environ.get("XDG_CURRENT_DESKTOP", "niri").lower().split(":"):
         if re.fullmatch(r"[a-z0-9_-]+", desktop):
-            scoped = location / f"{desktop}-mimeapps.list"
-            if scoped.exists():
-                return scoped
-    return location / "mimeapps.list"
+            path = location / f"{desktop}-mimeapps.list"
+            if path not in scoped and path.exists():
+                scoped.append(path)
+    return scoped, location / "mimeapps.list"
 
 
-def mime_apps(workspace):
-    matches = {mime: {} for mime in MIME_TYPES}
+def mime_file(workspace):
+    scoped, generic = mime_locations(workspace)
+    return scoped[0] if scoped else generic
+
+
+def application_index(workspace):
+    entries = {}
     data = Path(os.environ.get("XDG_DATA_HOME") or workspace.home / ".local/share")
     directories = [data, *(Path(part) for part in
                             (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if part)]
@@ -253,12 +280,21 @@ def mime_apps(workspace):
                     continue
                 if metadata.get("TryExec") and not which(metadata["TryExec"]):
                     continue
-                name = metadata.get("Name[zh_CN]", metadata.get("Name", app_id))
-                types = set(metadata.get("MimeType", "").split(";"))
-                for mime in types & MIME_TYPES.keys():
-                    matches[mime][app_id] = name
+                entries[app_id] = {
+                    "name": metadata.get("Name[zh_CN]", metadata.get("Name", app_id)),
+                    "types": set(metadata.get("MimeType", "").split(";")),
+                }
             except (OSError, ValueError, configparser.Error, KeyError):
                 continue
+    return entries
+
+
+def mime_apps(workspace):
+    entries = application_index(workspace)
+    matches = {}
+    for mime in MIME_TYPES:
+        wanted = set(mime_keys(mime))
+        matches[mime] = {app: item["name"] for app, item in entries.items() if wanted <= item["types"]}
     return matches
 
 
@@ -272,40 +308,116 @@ def mime_status(workspace):
     if text is not None:
         ini(text)
     options = mime_apps(workspace)
-    return {
-        "revision": f"{target.name}:{revision(text)}",
-        "types": [
-            {"name": mime, "label": label, "current": mime_default(mime),
-             "available": [{"id": app, "label": name} for app, name in options[mime].items()]}
-            for mime, label in MIME_TYPES.items()
-        ],
-    }
+    types = []
+    for mime, label in MIME_TYPES.items():
+        currents = [{"mime": key, "current": mime_default(key)} for key in mime_keys(mime)]
+        types.append({
+            "name": mime, "label": label, "current": currents[0]["current"],
+            "currents": currents,
+            "available": [{"id": app, "label": name} for app, name in options[mime].items()],
+        })
+    return {"revision": f"{target.name}:{revision(text)}", "file": str(target), "types": types}
 
 
 def mime_change(workspace, args):
     if args.app not in mime_apps(workspace)[args.mime]:
         raise Problem("该程序未安装或未声明支持此文件类型")
+    keys = mime_keys(args.mime)
     with workspace.locked():
         target = mime_file(workspace)
         before = read(target, missing=True)
         if f"{target.name}:{revision(before)}" != args.revision:
             raise Problem("默认应用文件有新的修改，请刷新")
-        current = mime_default(args.mime)
-        if current == args.app:
+        currents = {key: mime_default(key) for key in keys}
+        if all(current == args.app for current in currents.values()):
             return {"message": "此程序已经是默认应用"}
-        existing = ini(before or "").get("Default Applications", args.mime, fallback="")
-        fallbacks = [app for app in dict.fromkeys([*existing.split(";"), current]) if app and app != args.app]
-        after = set_key(before or "", "Default Applications", args.mime,
-                        ";".join([args.app, *fallbacks]) + ";")
+        after = before or ""
+        for key in keys:
+            existing = ini(after).get("Default Applications", key, fallback="")
+            fallbacks = [app for app in dict.fromkeys([*existing.split(";"), currents[key]]) if app and app != args.app]
+            after = set_key(after, "Default Applications", key, ";".join([args.app, *fallbacks]) + ";")
         target.parent.mkdir(parents=True, exist_ok=True)
         write_if(target, before, after)
         try:
-            if mime_default(args.mime) != args.app:
-                raise Problem("另一个 MIME 配置覆盖了此选择")
+            for key in keys:
+                if mime_default(key) != args.app:
+                    raise Problem(f"另一个 MIME 配置覆盖了 {key} 的选择")
         except (OSError, ValueError, Problem):
             write_if(target, after, before)
             raise
         return {"message": f"当前默认应用已验证为 {args.app}"}
+
+
+def mime_explicit_keys(workspace):
+    scoped, generic = mime_locations(workspace)
+    explicit = set()
+    for path in [*scoped, generic]:
+        text = read(path, missing=True)
+        if text is None:
+            continue
+        parsed = ini(text)
+        if parsed.has_section("Default Applications"):
+            explicit.update(name.lower() for name in parsed["Default Applications"])
+    return explicit
+
+
+def mime_defaults_plan(workspace):
+    entries = application_index(workspace)
+    target = mime_file(workspace)
+    before = read(target, missing=True)
+    if before is not None:
+        ini(before)
+    explicit = mime_explicit_keys(workspace)
+    after = before or ""
+    changes, kept, skipped = [], [], []
+    for mime, app in MIME_DEFAULT_APPS.items():
+        if mime in explicit:
+            kept.append({"mime": mime, "app": app})
+            continue
+        candidate = entries.get(app)
+        if candidate is None:
+            skipped.append({"mime": mime, "app": app, "reason": "候选未安装"})
+            continue
+        if mime not in candidate["types"]:
+            skipped.append({"mime": mime, "app": app, "reason": f"{app} 未声明 {mime}"})
+            continue
+        after = set_key(after, "Default Applications", mime, app + ";")
+        changes.append({"mime": mime, "app": app})
+    return target, before, after, changes, kept, skipped
+
+
+def mime_defaults(workspace, apply=False):
+    if not apply:
+        target, _, _, changes, kept, skipped = mime_defaults_plan(workspace)
+        return {"file": str(target), "changes": changes, "kept": kept, "skipped": skipped, "applied": False}
+    with workspace.locked():
+        target, before, after, changes, kept, skipped = mime_defaults_plan(workspace)
+        if changes:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_if(target, before, after)
+            try:
+                for change in changes:
+                    if mime_default(change["mime"]) != change["app"]:
+                        raise Problem(f"另一个 MIME 配置覆盖了 {change['mime']} 的默认应用")
+            except (OSError, ValueError, Problem):
+                write_if(target, after, before)
+                raise
+        return {"file": str(target), "changes": changes, "kept": kept, "skipped": skipped,
+                "applied": bool(changes)}
+
+
+def describe_mime_defaults(result):
+    if result["changes"]:
+        verb = "已补齐" if result["applied"] else "将补齐"
+        lines = [f"MIME 默认应用：{verb} " + "；".join(f"{item['mime']}={item['app']}"
+                                                    for item in result["changes"])]
+    else:
+        lines = ["MIME 默认应用：无需变更"]
+    if result["kept"]:
+        lines.append("已有用户选择，保留：" + "、".join(item["mime"] for item in result["kept"]))
+    for item in result["skipped"]:
+        lines.append(f"跳过 {item['mime']}：{item['reason']}")
+    return "\n".join(lines)
 
 
 def maintenance(workspace):

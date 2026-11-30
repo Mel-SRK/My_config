@@ -72,6 +72,18 @@ done < "$MANIFEST"
 echo
 echo "user 条目 $count_user 个，root 条目 $count_root 个。"
 
+# 首次安装只补齐缺失的 MIME 键；已有用户选择和其他 MIME 组保持原样。
+mime_helper="$REPO/local/bin/mycfg-desktop"
+mime_lib="$REPO/local/lib/mycfg-desktop/integration.py"
+if [[ -f "$mime_helper" && -f "$mime_lib" ]]; then
+  echo
+  mime_args=(mime-defaults --plain)
+  [[ "$APPLY" -eq 1 ]] && mime_args+=(--apply)
+  if ! python3 -B "$mime_helper" "${mime_args[@]}" 2>&1; then
+    echo 'MIME 默认应用未补齐：装好 xdg-utils 后重跑 install.sh --apply，或用 mycfg-desktop mime-status 核对。' >&2
+  fi
+fi
+
 if [ "$count_root" -gt 0 ]; then
   echo
   echo "===== root 条目（自己跑，需要 sudo） ====="

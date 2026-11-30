@@ -319,12 +319,19 @@ local function integrationPage()
     if mime then
         for _, item in ipairs(mime.types) do
             local name = item.name
-            table.insert(rows, card({
+            local children = {
                 heading(item.label), detail(item.current ~= "" and item.current or "未配置"),
-                choiceRow(name, item.available, item.current, function(value)
-                    perform({ "mime-set", mime.revision, name, value })
-                end, busy == 0),
-            }))
+            }
+            for _, current in ipairs(item.currents or {}) do
+                if current.mime ~= name then
+                    table.insert(children, detail(current.mime .. "  " ..
+                        (current.current ~= "" and current.current or "未配置")))
+                end
+            end
+            table.insert(children, choiceRow(name, item.available, item.current, function(value)
+                perform({ "mime-set", mime.revision, name, value })
+            end, busy == 0))
+            table.insert(rows, card(children))
         end
     end
     return rows

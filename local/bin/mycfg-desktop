@@ -51,10 +51,13 @@ def arguments():
     cmd.add_argument("interface", choices=integration.PORTAL_INTERFACES)
     cmd.add_argument("backend")
     commands.add_parser("portal-restore", help="恢复最近一次 Portal 修改").add_argument("revision")
-    cmd = commands.add_parser("mime-set", help="修改一个 MIME 类型的默认应用")
+    cmd = commands.add_parser("mime-set", help="修改一个 MIME 类型（网页组一次覆盖 http/https/HTML）的默认应用")
     cmd.add_argument("revision")
     cmd.add_argument("mime", choices=integration.MIME_TYPES)
     cmd.add_argument("app")
+    cmd = commands.add_parser("mime-defaults", help="只补齐缺失的首次安装默认应用，保留用户已有选择")
+    cmd.add_argument("--apply", action="store_true", help="写入缺少的键；默认只预览")
+    cmd.add_argument("--plain", action="store_true", help="输出安装器使用的可读文本")
     commands.add_parser("open", help="打开 Noctalia 管理面板").add_argument(
         "page", nargs="?", choices=("display", "integration", "maintenance"), default="display",
     )
@@ -77,12 +80,19 @@ def main():
         "portal-restore": lambda: integration.portal_change(workspace, args, restore=True),
         "mime-status": lambda: integration.mime_status(workspace),
         "mime-set": lambda: integration.mime_change(workspace, args),
+        "mime-defaults": lambda: integration.mime_defaults(workspace, args.apply),
         "maintenance": lambda: integration.maintenance(workspace),
         "open": lambda: {"message": run("noctalia", "msg", "panel-open", "mycfg/desktop:panel", args.page).stdout.strip()},
     }
     try:
+        if args.command == "mime-defaults" and args.plain:
+            print(integration.describe_mime_defaults(integration.mime_defaults(workspace, args.apply)))
+            return 0
         result = handlers[args.command]()
     except (Problem, OSError, ValueError, configparser.Error) as error:
+        if getattr(args, "plain", False):
+            print(f"MIME 默认应用：{error}", file=sys.stderr)
+            return 1
         print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False))
         return 1
     print(json.dumps({"ok": True, **result}, ensure_ascii=False))

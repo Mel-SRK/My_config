@@ -6,6 +6,7 @@ deepseek-harness-desktop
 drawio-desktop-git
 drm_info-git
 fuck
+google-chrome
 hermes-agent
 librepods
 linuxqq
