@@ -106,6 +106,8 @@ elif name == "pacman":
     elif args != ["-Qem"]:
         sys.exit("unexpected pacman request")
 elif name == "noctalia":
+    if (fixture / "noctalia-offline").exists():
+        sys.exit("noctalia is not running")
     state = fixture / "noctalia-runtime.json"
     values = json.loads(state.read_text())
     assert args[0] == "msg" and args[2] in values, args

@@ -61,6 +61,54 @@ if [[ "$tmux_blocked" -eq 0 ]]; then
   done
 fi
 
+# Noctalia 的 settings.toml 优先于 config.toml。升级只通过 IPC 改入口和旧防休眠
+# 快捷项，逐项备份、校验并保留其他顶栏部件、顺序、布局和快捷方式；没有 IPC 时
+# 绝不覆盖整份运行态，只打印后续步骤。
+entry_tool="$REPO/tool/mycfg-noctalia-entry"
+entry_state="${XDG_STATE_HOME:-$HOME/.local/state}/my_config/noctalia-entry"
+entry_backup_hint() {
+  printf '  mkdir -p %q && backup=$(mktemp -d %q) && %q apply "$backup/entry.json"\n' \
+    "$entry_state" "$entry_state/entry.XXXXXX" "$entry_tool"
+}
+noctalia_ipc=0
+if command -v noctalia >/dev/null 2>&1 &&
+   timeout 3 noctalia msg config-get bar.default.start >/dev/null 2>&1; then
+  noctalia_ipc=1
+fi
+
+noctalia_failed=0
+if [[ "$noctalia_ipc" -eq 0 ]]; then
+  echo
+  if command -v noctalia >/dev/null 2>&1; then
+    echo 'Noctalia IPC 未运行：登录图形会话后执行下面的命令，定向合并桌面管理入口和防休眠快捷项。'
+  else
+    echo '未找到 Noctalia：安装并启动后执行下面的命令，定向合并桌面管理入口和防休眠快捷项。'
+  fi
+  echo '不改写整份运行态；现有顶栏部件、顺序、布局和快捷方式保持不变。'
+  entry_backup_hint
+elif [[ "$apply" -eq 1 ]]; then
+  if mkdir -p -- "$entry_state" && backup_dir=$(mktemp -d -- "$entry_state/entry.XXXXXX"); then
+    if "$entry_tool" apply "$backup_dir/entry.json"; then
+      if [[ -f "$backup_dir/entry.json" ]]; then
+        echo "Noctalia 入口合并备份：$backup_dir/entry.json"
+      else
+        rmdir -- "$backup_dir" 2>/dev/null || true
+      fi
+    else
+      echo 'Noctalia 入口合并失败：保留现有运行态，请按上面的错误处理后重试。' >&2
+      entry_backup_hint >&2
+      noctalia_failed=1
+    fi
+  else
+    echo '无法创建 Noctalia 入口合并的备份目录：保留现有运行态。' >&2
+    entry_backup_hint >&2
+    noctalia_failed=1
+  fi
+else
+  echo
+  echo 'Noctalia 入口：--apply 时通过 IPC 定向合并桌面管理入口和旧防休眠快捷项，并先写入备份。'
+fi
+
 recent_files_key=(org.gnome.desktop.privacy remember-recent-files)
 if recent_files_value=$(gsettings get "${recent_files_key[@]}" 2>/dev/null) && [[ "$recent_files_value" != false ]]; then
   printf 'gsettings set %s %s false\n' "${recent_files_key[@]}"
@@ -76,4 +124,4 @@ if [[ "$steps" -eq 0 ]]; then echo '无后续步骤'; fi
 echo 'niri msg action load-config-file'
 echo '重新登录后 environment.d/ 才生效'
 echo 'root 条目仍需按 install.sh 打印的 sudo 命令自己跑'
-[[ "$apply" -eq 0 || "$tmux_blocked" -eq 0 ]]
+[[ "$apply" -eq 0 || ( "$tmux_blocked" -eq 0 && "$noctalia_failed" -eq 0 ) ]]

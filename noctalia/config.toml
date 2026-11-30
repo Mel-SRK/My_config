@@ -12,6 +12,11 @@ up = ["Up", "Shift+Tab", "ISO_Left_Tab", "Shift+ISO_Left_Tab"]
 [plugins]
 enabled = ["mycfg/desktop"]
 
+# 长期默认：空闲时锁屏、熄屏，但不自动挂起。GUI 写入的整份运行态在
+# settings.toml 中按项覆盖这里；升级不会改动已有的运行态选择。
+[idle.behavior.lock-and-suspend]
+enabled = false
+
 [bar.default]
 start = ["mycfg/desktop:launcher", "sysmon", "ram", "media"]
 

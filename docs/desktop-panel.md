@@ -10,7 +10,9 @@ Noctalia 5.6 的控制中心侧栏只提供内置标签。插件入口可放在�
 
 ### 已有图形会话
 
-从该会话的终端和部署用的 My_config checkout 操作。下面按清单的默认路径安装；自定义路径时使用会话实际读到的配置和插件目录。先核对本机的 `config.toml`。若有自定义声明，只合并仓库的 `[bar.default].start` 和防休眠快捷项变更。其余情况可用下面的命令直接更新清单管理的文件。
+从该会话的终端和部署用的 My_config checkout 操作。下面按清单的默认路径安装；自定义路径时使用会话实际读到的配置和插件目录。`install.sh --apply` 和 `tool/mycfg-post --apply` 会在 Noctalia IPC 可用时自动执行本节的定向合并，并在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/noctalia-entry/` 留下变更项备份。IPC 不可用时两者仍正常结束，只打印下面这段手工命令；不会整份覆盖运行态。需要手工操作时：
+
+先核对本机的 `config.toml`。若有自定义声明，只合并仓库的 `[bar.default].start` 和防休眠快捷项变更。其余情况可用下面的命令直接更新清单管理的文件。
 
 ```shell
 plugin_dir="$HOME/.local/share/noctalia/plugins/mycfg-desktop"

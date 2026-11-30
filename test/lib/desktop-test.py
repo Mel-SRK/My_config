@@ -76,7 +76,61 @@ def desktop_entry(tmp, env):
     blocked.write_text(shortcuts)
     command("apply", tmp / "failed-entry.json", expected=1)
     assert read_values() == initial | other_change
+    blocked.unlink()
     passed("回退只恢复变更项，保留其他改动，目标冲突或第二项失败时不覆盖")
+
+
+def noctalia_post(tmp, home, env):
+    start, shortcuts = "bar.default.start", "control_center.shortcuts"
+    runtime = tmp / "noctalia-runtime.json"
+    entry_state = home / ".local/state/my_config/noctalia-entry"
+    legacy = {
+        start: '[ "sysmon", "ram", "media" ]',
+        shortcuts: '[{type = "wifi"}, {type = "mycfg/desktop:caffeine"}]',
+        "idle.behavior.lock-and-suspend.enabled": "true",
+        "wallpaper.path": '"gui-choice.png"',
+        "plugins.enabled": '["mycfg/desktop"]',
+    }
+    runtime.write_text(json.dumps(legacy))
+    post = [root / "tool/mycfg-post", "--apply"]
+    post_env = env | {"GSETTINGS_BACKEND": "keyfile"}
+
+    def run_post(expected):
+        result = subprocess.run(post, env=post_env, text=True, capture_output=True, timeout=10)
+        assert result.returncode == expected, (result.stdout, result.stderr)
+        return result
+
+    run_post(0)
+    merged = json.loads(runtime.read_text())
+    assert tomllib.loads("v = " + merged[start])["v"] == ["mycfg/desktop:launcher", "sysmon", "ram", "media"]
+    assert [item["type"] for item in tomllib.loads("v = " + merged[shortcuts])["v"]] == ["wifi", "caffeine"]
+    assert merged["idle.behavior.lock-and-suspend.enabled"] == "true"
+    assert merged["wallpaper.path"] == legacy["wallpaper.path"] and merged["plugins.enabled"] == legacy["plugins.enabled"]
+    backups = sorted(entry_state.glob("entry.*/entry.json"))
+    assert len(backups) == 1 and backups[0].stat().st_mode & 0o777 == 0o600
+    assert set(json.loads(backups[0].read_text())) == {start, shortcuts}
+    passed("收尾按 IPC 定向合并升级入口，只备份变更项并保留其他运行态选择")
+
+    run_post(0)
+    assert json.loads(runtime.read_text()) == merged
+    assert sorted(entry_state.glob("entry.*/entry.json")) == backups
+    passed("重复收尾不重写运行态，也不新增备份")
+
+    (tmp / "noctalia-offline").touch()
+    before = runtime.read_bytes()
+    result = run_post(0)
+    assert "Noctalia IPC 未运行" in result.stdout and "mycfg-noctalia-entry apply" in result.stdout
+    assert runtime.read_bytes() == before
+    (tmp / "noctalia-offline").unlink()
+    passed("Noctalia IPC 不在时收尾成功，只打印后续步骤且不改运行态")
+
+    runtime.write_text(json.dumps(legacy))
+    (tmp / "noctalia-blocked-key").write_text(start)
+    result = run_post(1)
+    assert "Noctalia 入口合并失败" in result.stderr and "mycfg-noctalia-entry apply" in result.stderr
+    assert json.loads(runtime.read_text()) == legacy
+    (tmp / "noctalia-blocked-key").unlink()
+    passed("入口合并写入失败时保留整份运行态并给出重试命令")
 
 
 def main(tmp):
@@ -115,6 +169,8 @@ def main(tmp):
     assert shell_state["bar"]["default"]["start"] == shell_config["bar"]["default"]["start"] == [
         "mycfg/desktop:launcher", "sysmon", "ram", "media",
     ]
+    assert shell_state["idle"]["behavior"]["lock-and-suspend"]["enabled"] is False
+    assert shell_config["idle"]["behavior"]["lock-and-suspend"]["enabled"] is False
     dropin = home / ".config/systemd/user/niri-screenshare.service.d/10-mycfg-no-portal-config.conf"
     assert dropin.read_bytes() == b"[Service]\nEnvironment=NIRI_SCREENSHARE_NO_PORTAL_CONFIG=1\n"
     assert "niri-screenshare" not in plugin["dependencies"]
@@ -131,6 +187,7 @@ def main(tmp):
     assert os.access(executable, os.X_OK) and (home / ".local/lib/mycfg-desktop/display.py").is_file()
     passed("正式安装入口在隔离 HOME 安装插件、可执行命令和实现")
     desktop_entry(tmp, env)
+    noctalia_post(tmp, home, env)
 
     display = home / ".config/kanshi/config"
     portal = home / ".config/xdg-desktop-portal/niri-portals.conf"

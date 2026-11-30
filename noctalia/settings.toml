@@ -109,7 +109,7 @@ pre_action_fade_seconds = 5
 
     [idle.behavior.lock-and-suspend]
     action = "suspend"
-    enabled = true
+    enabled = false
     lock_before_suspend = false
     timeout = 900.0
 

@@ -166,12 +166,14 @@ greetd 的两个文件（`/etc/greetd/config.toml`、`/etc/pam.d/greetd`）装�
 
 - 启动：niri `spawn-at-startup "noctalia"`；IPC 一律 `noctalia msg ...`（旧的 `qs -c noctalia-shell ipc call ...` 已失效）
 - niri 启动时也运行 `swaybg` 来显示兜底壁纸，避免等待 Noctalia 加载时看到黑屏。换机器时把 [`niri/config.kdl`](niri/config.kdl) 里的图片路径改为实机路径。
-- `~/.config/noctalia/config.toml`：声明式配置——backdrop、启动器/剪贴板面板里把 Tab 映射到 Up/Down
-- `~/.local/state/noctalia/settings.toml`：运行时状态，**优先级高于 config.toml**。GUI 里改任何设置（换壁纸、调动画、开关组件）都会整份重写它，所以它一直在漂。改完设置同步进仓库：
+- `~/.config/noctalia/config.toml`：声明式配置——backdrop、启动器/剪贴板面板里把 Tab 映射到 Up/Down、空闲时锁屏/熄屏但不自动挂起的长期默认
+- `~/.local/state/noctalia/settings.toml`：运行时状态，**优先级高于 config.toml**。GUI 里改任何设置（换壁纸、调动画、开关组件）都会整份重写它，所以它一直在漂。仓库里的这份是**新装种子**：只在文件缺失时初始化，空闲默认锁屏/熄屏、不自动挂起；已有运行态不会被整份覆盖。改完设置同步进仓库：
 
   ```shell
   cp ~/.local/state/noctalia/settings.toml noctalia/settings.toml
   ```
+
+- 升级已有机器时，`install.sh` 收尾的 `tool/mycfg-post --apply` 会在 Noctalia IPC 可用时调用 `tool/mycfg-noctalia-entry apply`，只定向合并顶栏「桌面管理」入口和退役的防休眠快捷项，先写入备份再逐项校验，其他顶栏部件、顺序、布局和快捷方式不动。没有 IPC 时安装仍成功，并打印登录后要跑的命令；不会写整份旧 state。备份默认在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/noctalia-entry/`。
 
 - overview 背景要 `backdrop.enabled=true`（config 和 state 两处都要）+ niri 里 `match namespace="^noctalia-backdrop"`
 - 声明式的值"不生效"时，先 grep state 那份

@@ -5,6 +5,9 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../lib/base-test.sh"
 for cmd in mktemp stat readlink gsettings; do require_command "$cmd"; done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS NIRI_SOCKET
+mkdir -p "$tmp/run"
+export XDG_RUNTIME_DIR="$tmp/run"
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
