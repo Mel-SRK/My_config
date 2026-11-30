@@ -25,7 +25,7 @@
 - 合成器 **niri 26.04**（滚动式列布局）；桌面 Shell **Noctalia v5**（`extra/noctalia`，二进制 `noctalia`）
 - 登录器 **greetd + noctalia-greeter**（`/etc/greetd/config.toml`），`sddm` 已 disabled
 - 显示：内屏 `eDP-1` 2240x1400@60.002、缩放 1.166667、启用 VRR。外接 HKC G27H2Max 2560x1440@200、缩放 1。显示参数和热插拔档位统一由 [kanshi](kanshi/config) 管理。
-- 默认终端 Foot，使用 Alacritty 同款 CaskaydiaCove Nerd Font Mono 11 pt、Noctalia 配色、85% 背景不透明度和模糊；shell zsh + oh-my-zsh（`/usr/share/oh-my-zsh`）+ powerlevel10k
+- 默认终端 Kitty，使用 CaskaydiaCove Nerd Font Mono 11 pt、Noctalia 配色、85% 背景不透明度和 Niri 原生模糊。Shell 使用 zsh + oh-my-zsh（`/usr/share/oh-my-zsh`）+ powerlevel10k。
 - 输入法 fcitx5，当前默认 `pinyin`；X11/Java 应用走 xwayland-satellite
 - 代理统一 `127.0.0.1:7897`（Clash Verge）；防火墙 firewalld（`nftables.service` 未启用）
 
@@ -36,7 +36,7 @@ niri（`Super` 即 Mod）：
 | 键 | 作用 |
 |---|---|
 | `Mod+E` | 打开 Nautilus 文件管理器 |
-| `Mod+T` | 打开 Foot |
+| `Mod+T` | 打开 Kitty |
 | `Mod+D` / `Mod+B` | Noctalia 启动器 / 剪贴板面板 |
 | `Super+Alt+L` | 锁屏；`Mod+O` overview |
 | `Mod+H/J/K/L` | 焦点：左/下/上/右（加 `Ctrl` 变成移动） |
@@ -76,7 +76,7 @@ Orca 内的 `Ctrl+W` 会关闭应用标签页，窗口操作使用上面的 `<le
 
 ## 终端与文件浏览
 
-- `Super+T` 打开 Foot。字体、透明度和模糊设置在 [`foot/foot.ini`](foot/foot.ini)，导入的 Noctalia 配色独立管理。安装时只在缺失的情况下初始化配色文件，之后由 Noctalia 更新。
+- `Super+T` 打开 Kitty。用 `Ctrl` + 左键单击纯文本 URL 或 OSC 8 超链接，交给系统默认处理器。字体、透明度、模糊和鼠标设置在 `kitty/kitty.conf`，配色由 Noctalia 管理。 [终端切换与回退](docs/kitty-terminal.md)
 - 交互式 Zsh 有 `eza` 时，`ls` 显示表头、颜色和 Nerd Font 图标，目录优先。`la` 含隐藏项，`ll` 还显示 `.` 和 `..`。`command ls` 可以直接使用 GNU `ls`。
 - `Ctrl+T` 用 `fzf` 搜文件和目录。文件右侧预览前 200 行，使用 `bat` 高亮，目录则显示内容列表。已打开的 tmux 窗格用 `source ~/.zshrc` 加载更新。
 - `fuck` 在第一次调用时初始化。Oh My Pi 的 `omp` 补全优先用软件包提供的版本。
@@ -88,9 +88,9 @@ Orca 内的 `Ctrl+W` 会关闭应用标签页，窗口操作使用上面的 `<le
 
 ```shell
 # 1. 装包
-sudo pacman -S niri noctalia kanshi greetd extra/noctalia-greeter xwayland-satellite foot nautilus tmux neovim \
+sudo pacman -S niri noctalia kanshi greetd extra/noctalia-greeter xwayland-satellite kitty nautilus tmux neovim \
                zsh fcitx5 fcitx5-chinese-addons fcitx5-qt fcitx5-gtk \
-               swaybg firejail pwndbg qt6ct ttf-cascadia-code-nerd eza fzf bat git-delta
+               swaybg firejail pwndbg qt6ct ttf-cascadia-code-nerd eza fzf bat git-delta xdg-utils
 # 非官方仓库：oh-my-zsh-git（提供 /usr/share/oh-my-zsh）、fuck（= thefuck）
 # powerlevel10k / zsh-autosuggestions / zsh-syntax-highlighting 放在 ~/.oh-my-zsh/custom/（git clone）
 
@@ -117,7 +117,7 @@ git clone https://github.com/Mel-SRK/My_config && cd My_config
 
 `install.sh --apply` 成功后会在 `${XDG_STATE_HOME:-$HOME/.local/state}/my_config/repo` 写入一行 `repo=本次 checkout 的绝对路径`（同目录临时文件原子替换）。已安装的 `mycfg-desktop` 和 Noctalia 面板据此定位仓库，不再默认假设 `~/Projects/My_config`。换 checkout 后重新运行新路径的 `./install.sh --apply` 即可重绑，维护页的「工作区」显示实际写入目标和来源；记录指向已移走的目录时会明确报错，不会改写到别的检出。`MYCONFIG_REPO` 仍可单次显式覆盖，旧安装没有记录时继续回退到 `~/Projects/My_config`。
 
-安装默认保留 MANIFEST 中标记为 `state` 的已有文件（Noctalia settings、fcitx5 profile，以及 Noctalia 生成的 niri / Alacritty / Foot 主题），缺失时才初始化。只有明确恢复留档状态时才用 `./install.sh --apply --restore-state`；该选项会覆盖现有状态。
+安装默认保留 MANIFEST 中标记为 `state` 的已有文件（Noctalia settings、fcitx5 profile，以及 Noctalia 生成的 niri / Alacritty / Kitty 主题），缺失时才初始化。只有明确恢复留档状态时才用 `./install.sh --apply --restore-state`；该选项会覆盖现有状态。
 
 `environment.d/` 里的变量要重新登录才对 niri 启动的应用生效。
 

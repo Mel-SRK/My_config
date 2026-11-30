@@ -412,6 +412,8 @@ def main(tmp):
         "wifi", "bluetooth", "caffeine", "nightlight", "notification", "power_profile",
     ]
     shell_state = tomllib.loads((home / ".local/state/noctalia/settings.toml").read_text())
+    builtin_templates = shell_state["theme"]["templates"]["builtin_ids"]
+    assert "kitty" in builtin_templates and "foot" not in builtin_templates
     assert shell_state["bar"]["default"]["start"] == shell_config["bar"]["default"]["start"] == [
         "mycfg/desktop:launcher", "sysmon", "ram", "media",
     ]

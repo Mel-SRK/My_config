@@ -5,8 +5,8 @@ xdg-desktop-portal/niri-portals.conf	~/.config/xdg-desktop-portal/niri-portals.c
 autostart/com.pylogmon.Manggo.desktop	~/.config/autostart/com.pylogmon.Manggo.desktop	user	Manggo 登录自启（应用管理，保留已有设置）	state
 alacritty/alacritty.toml	~/.config/alacritty/alacritty.toml	user	终端主配置
 alacritty/themes/noctalia.toml	~/.config/alacritty/themes/noctalia.toml	user	Noctalia 生成的 Alacritty 配色，缺失时初始化	state
-foot/foot.ini	~/.config/foot/foot.ini	user	默认终端：字体、透明度、模糊
-foot/themes/noctalia	~/.config/foot/themes/noctalia	user	Noctalia 生成的 Foot 配色，缺失时初始化	state
+kitty/kitty.conf	~/.config/kitty/kitty.conf	user	默认终端：字体、透明度、模糊、鼠标开链接
+kitty/themes/noctalia.conf	~/.config/kitty/themes/noctalia.conf	user	Noctalia 生成的 Kitty 配色，缺失时初始化	state
 fontconfig/fonts.conf	~/.config/fontconfig/fonts.conf	user	字体渲染
 gtk-3.0/settings.ini	~/.config/gtk-3.0/settings.ini	user	GTK3 暗色
 gtk-4.0/settings.ini	~/.config/gtk-4.0/settings.ini	user	GTK4 暗色

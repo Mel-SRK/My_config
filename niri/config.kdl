@@ -8,7 +8,7 @@
 // https://yalter.github.io/niri/Configuration:-Input
 
 environment {
-    TERMINAL "foot"
+    TERMINAL "kitty"
 }
 
 spawn-at-startup "swaybg" "-i" "/home/srk/Pictures/wallhaven/wallhaven-gw2r2e.jpg" "-m" "fill"
@@ -204,7 +204,7 @@ binds {
     Ctrl+Alt+Right hotkey-overlay-title="Media Next" { spawn "noctalia" "msg" "media" "next"; }
     Ctrl+Alt+Left hotkey-overlay-title="Media Previous" { spawn "noctalia" "msg" "media" "previous"; }
     Mod+B hotkey-overlay-title="Clipboard" { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
-    Mod+T hotkey-overlay-title="Open a Terminal: Foot" { spawn "foot"; }
+    Mod+T hotkey-overlay-title="Open a Terminal: Kitty" { spawn "kitty"; }
     Mod+D hotkey-overlay-title="Run an Application: launcher" { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
     Super+Alt+L hotkey-overlay-title="Lock the Screen" { spawn "noctalia" "msg" "session" "lock"; }
 
