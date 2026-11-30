@@ -1,6 +1,6 @@
 # Manggo：niri 下的中英翻译
 
-本机通过 AUR 包 `manggo` 使用 1.3.10-1，命令为小写的 `manggo`，入口 `/usr/bin/manggo` 指向 `/usr/lib/manggo/manggo`。包由 pacman 记录和升级。 [AUR manggo](https://aur.archlinux.org/packages/manggo) · [Manggo 更新清单](https://manggo.pylogmon.cn/assets/update-linux-amd64.json)
+本机 `pacman -Q manggo` 记录为 `manggo 1.3.10-1`；`-1` 是 Arch 包的发布号，不是应用自己的版本号。命令为小写的 `manggo`，入口 `/usr/bin/manggo` 指向 `/usr/lib/manggo/manggo`。包由 pacman 记录和升级。截至 2026-11-30 查询 AUR 为 1.3.10-1，这里只作当日记录，普通装机不按固定版本处理。 [AUR manggo](https://aur.archlinux.org/packages/manggo) · [Manggo 更新清单](https://manggo.pylogmon.cn/assets/update-linux-amd64.json)
 
 ## 安装与恢复
 
@@ -10,8 +10,9 @@
 sudo pacman -S --needed xdg-desktop-portal xdg-desktop-portal-gtk \
     xdg-desktop-portal-gnome xdg-desktop-portal-wlr wl-clipboard libnotify \
     tesseract tesseract-data-chi_sim tesseract-data-eng
-yay -S --needed manggo          # AUR 当前为 1.3.10-1；也可用其他 AUR 助手
-manggo --version                # 1.3.10-1
+yay -S --needed manggo          # 2026-11-30 查询 AUR 为 1.3.10-1；以安装时为准
+pacman -Q manggo                # manggo 1.3.10-1；-1 是 Arch 包发布号
+manggo --version                # 上游应用版本；不保证带 Arch 的 -1
 command -v manggo               # /usr/bin/manggo
 ```
 
@@ -19,7 +20,7 @@ command -v manggo               # /usr/bin/manggo
 
 ### 旧版本地配方（回退）
 
-[`packages/manggo/PKGBUILD`](../packages/manggo/PKGBUILD) 固定为 1.3.9-0.1，已落后于 AUR 的 1.3.10-1，只用于复现旧版或离线回退，不作为正常安装路径。它按上游 1.3.9 的目录把文件装到 `/opt/manggo/`，`/usr/bin/manggo` 是那里的符号链接；配方会下载并校验该版本的发布包。
+[`packages/manggo/PKGBUILD`](../packages/manggo/PKGBUILD) 固定为 1.3.9-0.1，已落后于上文当日查询的 AUR 1.3.10-1，只用于复现旧版或离线回退，不作为正常安装路径。它按上游 1.3.9 的目录把文件装到 `/opt/manggo/`，`/usr/bin/manggo` 是那里的符号链接；配方会下载并校验该版本的发布包。
 
 ```sh
 (cd packages/manggo && makepkg -si)
@@ -61,7 +62,7 @@ sudo pacman -Rns crow-translate
 
 在 Manggo 内开启开机自启后，应用生成 `~/.config/autostart/com.pylogmon.Manggo.desktop`。niri 会话通过 `xdg-desktop-autostart.target` 加载它，systemd 生成 `app-com.pylogmon.Manggo@autostart.service`。
 
-仓库保存的自启种子使用 `/usr/bin/manggo`，1.3.9 的本地配方和 1.3.10 的 AUR 包都有这个入口。MANIFEST 把它标记为 `state`：普通安装只在文件缺失时初始化，已有的应用生成文件、`Exec` 路径和 `X-GNOME-Autostart-enabled` 选择都保留。只有 `./install.sh --apply --restore-state` 才用种子覆盖。之后在 Manggo 内开关自启，仍由应用管理该文件。
+仓库保存的自启种子使用 `/usr/bin/manggo`，1.3.9 的本地配方和 1.3.10-1 的 AUR 包都有这个入口。MANIFEST 把它标记为 `state`：普通安装只在文件缺失时初始化，已有的应用生成文件、`Exec` 路径和 `X-GNOME-Autostart-enabled` 选择都保留。只有 `./install.sh --apply --restore-state` 才用种子覆盖。之后在 Manggo 内开关自启，仍由应用管理该文件。
 
 如需登录后只在托盘运行，在 Manggo 设置中关闭启动时打开设置窗口的选项。
 

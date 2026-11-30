@@ -152,7 +152,7 @@ greetd 的两个文件（`/etc/greetd/config.toml`、`/etc/pam.d/greetd`）装�
 
 已作为依赖安装的包也算已安装。未记录只统计两份清单都没列出的显式安装包。
 
-换机器或重装时，先按说明用包管理器安装 Manggo（AUR 当前 1.3.10-1），再运行 `tool/mycfg-pkgs install` 并执行它打印的装包命令。最后运行 `./install.sh`，脚本结尾会提示缺包数量。 [Manggo 安装说明](docs/manggo.md)
+换机器或重装时，先按说明用包管理器安装 Manggo（2026-11-30 查询 AUR 为 1.3.10-1，以安装时为准，不固定版本），再运行 `tool/mycfg-pkgs install` 并执行它打印的装包命令。最后运行 `./install.sh`，脚本结尾会提示缺包数量。 [Manggo 安装说明](docs/manggo.md)
 
 这台机器的 `eza` 和 `delta` 目前位于 `~/.local/bin`，来自校验过的 Arch 官方包。`mycfg-pkgs check` 通过 pacman 查询软件包，因此这两个用户级安装仍显示为缺包。重装时可按清单安装官方软件包，由 pacman 管理更新。
 

@@ -39,10 +39,11 @@ def read(path, *, missing=False, limit=CONFIG_LIMIT):
         if missing:
             return None
         raise
+    before = os.fstat(fd)
+    if not stat.S_ISREG(before.st_mode):
+        os.close(fd)
+        raise Problem(f"{path} 必须是普通文件")
     with os.fdopen(fd, "rb") as stream:
-        before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode):
-            raise Problem(f"{path} 必须是普通文件")
         data = stream.read(limit + 1)
         after = os.fstat(stream.fileno())
     if len(data) > limit or (before.st_ctime_ns, before.st_size) != (after.st_ctime_ns, after.st_size):
@@ -155,11 +156,14 @@ class Workspace:
             return None
         if text is None:
             return None
-        value = text.strip()
+        # 只去掉记录格式自己的行尾换行；路径末尾的空格和制表符是实际路径的
+        # 一部分，不能 strip。
+        value = text[:-1] if text.endswith("\n") else text
         if value.startswith("repo="):
             value = value.removeprefix("repo=")
         if not value.startswith("/") or "\n" in value:
-            self.record_error = (f"My_config 安装记录 {self.record} 格式不可识别：应为一行 repo=绝对路径；"
+            self.record_error = (f"My_config 安装记录 {self.record} 格式不可识别："
+                                 "应为一行 repo=绝对路径（路径可含空格，不能含换行）；"
                                  "请重新运行 install.sh --apply 或设置 MYCONFIG_REPO")
             return None
         return Path(value).resolve()

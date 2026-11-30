@@ -3,7 +3,11 @@
 # 默认只打印计划；确认无误后加 --apply 才真正写入。
 # root 权限的那些条目永远只打印 sudo 命令，不自己执行。
 set -euo pipefail
-REPO="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
+# 从脚本的真实文件位置取目录；不经过 pwd 的命令替换，目录名末尾的
+# 空格或换行不会被 shell 的命令替换规则吃掉（换行路径下面明确拒绝）。
+REPO="$(realpath -- "$0")"
+REPO="${REPO%/*}"
+[ -n "$REPO" ] || REPO=/
 MANIFEST="$REPO/MANIFEST.tsv"
 APPLY=0
 RESTORE_STATE=0
@@ -16,6 +20,16 @@ for arg in "$@"; do
 done
 
 [ -f "$MANIFEST" ] || { echo "找不到 $MANIFEST"; exit 1; }
+
+# 安装记录是单行 repo=路径。换行路径无法往返，必须在复制文件前拒绝，
+# 避免装机返回成功却留下已装命令读不了的记录。
+case "$REPO" in
+  *$'\n'*)
+    printf '无法记录 My_config 工作区：检出路径含换行：%q\n' "$REPO" >&2
+    echo '单行安装记录不能保存换行路径；请把仓库移到不含换行的路径后重试。' >&2
+    exit 2
+    ;;
+esac
 
 root_cmds=()
 count_user=0
@@ -89,13 +103,16 @@ fi
 if [ "$APPLY" -eq 1 ]; then
   state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/my_config"
   record="$state_dir/repo"
+  # -T：目标是目录时失败，而不是把临时文件移动进去；指向目录的符号链接
+  # 同样不会被跟随。成功时 rename 原子替换普通记录文件。
   if mkdir -p -- "$state_dir" && staged=$(mktemp "$state_dir/.repo.XXXXXX") &&
-     printf 'repo=%s\n' "$REPO" > "$staged" && chmod 600 -- "$staged" && mv -f -- "$staged" "$record"; then
+     printf 'repo=%s\n' "$REPO" > "$staged" && chmod 600 -- "$staged" && mv -fT -- "$staged" "$record"; then
     echo "绑定  $REPO  ->  $record"
   else
     if [ -n "${staged:-}" ]; then rm -f -- "$staged" || true; fi
     echo "无法写入 My_config 工作区记录：$record" >&2
-    echo "修好 $state_dir 后重跑 $0 --apply，或设置 MYCONFIG_REPO=$REPO。" >&2
+    echo "记录必须是普通文件；若该路径是目录或链接，请先备份并移走后重试。" >&2
+    echo "也可在命令环境中设置 MYCONFIG_REPO=$REPO（安装记录仍需修复）。" >&2
     exit 1
   fi
 fi

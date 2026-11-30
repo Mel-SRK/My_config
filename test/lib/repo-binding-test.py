@@ -187,3 +187,50 @@ with tempfile.TemporaryDirectory(prefix="mycfg-repo-binding.") as directory:
     assert display_pending.exists() and display_live.read_text() == display_before
     display_pending.unlink()
     passed("换绑后拒绝回退其他 checkout 的显示预览")
+
+    trailing = (tmp / "checkout trailing space " / "My_config ").resolve()
+    copy_repo(trailing)
+    install(trailing)
+    assert record.read_text() == f"repo={trailing}\n"
+    assert cli("portal-status")["synced"] is True
+    assert f"写入目标：{trailing}" in workspace()["text"]
+    passed("记录保留路径末尾空格，含末尾空格的已装命令可正常定位")
+
+    newline = (tmp / "checkout-line\n").resolve()
+    copy_repo(newline)
+    before_record = record.read_bytes()
+    refused = install(newline, expected=2)
+    assert "含换行" in refused.stderr and "单行安装记录" in refused.stderr
+    assert record.read_bytes() == before_record and cli("portal-status")["synced"] is True
+    assert not list(record.parent.glob(".repo.*"))
+    passed("含换行路径在复制或写记录前被拒绝，旧记录和已装命令保持可用")
+
+    record.unlink()
+    record.mkdir()
+    marker = record / "user-marker"
+    marker.write_text("keep\n")
+    refused = install(moved, expected=1)
+    assert "绑定" not in refused.stdout
+    assert "无法写入 My_config 工作区记录" in refused.stderr and "必须是普通文件" in refused.stderr
+    assert record.is_dir() and marker.read_text() == "keep\n"
+    assert not list(record.parent.glob(".repo.*")) and not list(record.glob(".repo.*"))
+    assert "普通文件" in cli("portal-status", expected=1)["error"]
+    marker.unlink()
+    record.rmdir()
+    install(moved)
+    assert record.is_file() and record.read_text() == f"repo={moved}\n"
+    assert cli("portal-status")["synced"] is True
+    passed("记录路径是目录时失败并保留原内容，修正后重试成功")
+
+    record.unlink()
+    target = tmp / "record target"
+    target.mkdir()
+    (target / "user-marker").write_text("keep\n")
+    record.symlink_to(target, target_is_directory=True)
+    install(moved)
+    assert record.is_file() and record.read_text() == f"repo={moved}\n"
+    assert (target / "user-marker").read_text() == "keep\n"
+    assert not list(target.glob(".repo.*")) and not (target / "repo").exists()
+    assert not list(record.parent.glob(".repo.*"))
+    assert cli("portal-status")["synced"] is True
+    passed("记录是指向目录的链接时原子替换链接本身，不写入目标内容")
