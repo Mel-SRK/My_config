@@ -12,6 +12,7 @@ gtk-3.0/settings.ini	~/.config/gtk-3.0/settings.ini	user	GTK3 暗色
 gtk-4.0/settings.ini	~/.config/gtk-4.0/settings.ini	user	GTK4 暗色
 environment.d/	~/.config/environment.d/	user	登录级环境变量（重新登录生效）
 pacman/makepkg.conf	~/.config/pacman/makepkg.conf	user	用户级 makepkg 配置（关闭 AUR 默认 debug 打包）
+yay/config.json	~/.config/yay/config.json	user	yay 用户配置（开启构建后自动清理缓存，保留默认 removemake）
 kanshi/config	~/.config/kanshi/config	user	显示参数与热插拔档位（docked-dp1 / docked-dp2 / mobile）
 fcitx5/config	~/.config/fcitx5/config	user	输入法快捷键与行为
 fcitx5/profile	~/.config/fcitx5/profile	user	输入法组与当前默认输入法	state

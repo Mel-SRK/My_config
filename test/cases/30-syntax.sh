@@ -43,3 +43,18 @@ for file in "$ROOT/kanshi/config" "$ROOT"/systemd/user/*.service; do
   [[ -f "$file" && -s "$file" ]] || fail '配置存在且非空' "$file"
   pass "配置存在且非空：${file#"$ROOT/"}"
 done
+if command -v python3 >/dev/null 2>&1; then
+  python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+assert isinstance(data, dict), "not a JSON object"
+clean_after = data.get("cleanAfter")
+assert clean_after is True, f"unexpected cleanAfter: {clean_after!r}"
+assert "removemake" not in data, "removemake should stay default"
+assert "version" not in data and "buildDir" not in data, "avoid host/version-specific keys"
+' "$ROOT/yay/config.json" || fail 'yay 配置 JSON 语法与极简约束' 'yay/config.json'
+  pass 'yay 配置 JSON 语法与极简约束：yay/config.json'
+else
+  skip 'yay 配置 JSON 语法与极简约束' '缺少命令：python3'
+fi
