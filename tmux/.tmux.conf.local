@@ -449,9 +449,8 @@ set -g window-size smallest
 # 每个 view 按自己 client 的尺寸重排，切换时窗口自适应
 set -g aggressive-resize on
 
-# 开启 extended-keys，让 Kitty 透传 Ctrl+1~9 / Ctrl+Tab 等组合键
+# 开启 extended-keys，配合 Kitty 显式发送的 CSI u 识别 Ctrl+1~9 / Ctrl+Tab 等组合键
 set -s extended-keys on
-set -as terminal-features ',xterm-kitty:extkeys'
 
 # 无前缀高频快捷键（保留 C-x 处理低频操作，避开 Niri / Kitty / Nvim 已用按键）
 bind -n C-1 select-window -t :=1
