@@ -448,3 +448,29 @@ set -g window-size smallest
 
 # 每个 view 按自己 client 的尺寸重排，切换时窗口自适应
 set -g aggressive-resize on
+
+# 开启 extended-keys，让 Kitty 透传 Ctrl+1~9 / Ctrl+Tab 等组合键
+set -s extended-keys on
+set -as terminal-features ',xterm-kitty:extkeys'
+
+# 无前缀高频快捷键（保留 C-x 处理低频操作，避开 Niri / Kitty / Nvim 已用按键）
+bind -n C-1 select-window -t :=1
+bind -n C-2 select-window -t :=2
+bind -n C-3 select-window -t :=3
+bind -n C-4 select-window -t :=4
+bind -n C-5 select-window -t :=5
+bind -n C-6 select-window -t :=6
+bind -n C-7 select-window -t :=7
+bind -n C-8 select-window -t :=8
+bind -n C-9 select-window -t :=9
+bind -n C-Tab next-window
+bind -n C-S-Tab previous-window
+bind -n C-BTab previous-window
+bind -n M-t new-window
+bind -n M-w kill-pane
+bind -n M-h select-pane -L
+bind -n M-j select-pane -D
+bind -n M-k select-pane -U
+bind -n M-l select-pane -R
+bind -n M-- split-window -v -c "#{pane_current_path}"
+bind -n 'M-\' split-window -h -c "#{pane_current_path}"
