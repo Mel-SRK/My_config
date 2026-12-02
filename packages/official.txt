@@ -71,7 +71,6 @@ jre17-openjdk
 kanshi
 kdenlive
 kitty
-labwc
 layer-shell-qt
 libfprint
 libpulse
@@ -142,7 +141,6 @@ rsync
 rtkit
 satty
 sdcc
-sddm
 seccomp-tools
 sl
 smartmontools
@@ -154,7 +152,6 @@ strace
 stress-ng
 sudo
 swaybg
-swayidle
 swtpm
 system-config-printer
 tcpdump

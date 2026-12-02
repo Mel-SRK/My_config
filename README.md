@@ -23,7 +23,7 @@
 ## 当前环境
 
 - 合成器 **niri 26.04**（滚动式列布局）；桌面 Shell **Noctalia v5**（`extra/noctalia`，二进制 `noctalia`）
-- 登录器 **greetd + noctalia-greeter**（`/etc/greetd/config.toml`），`sddm` 已 disabled
+- 登录器 **greetd + noctalia-greeter**（`/etc/greetd/config.toml`）
 - 显示：内屏 `eDP-1` 2240x1400@60.002、缩放 1.166667、启用 VRR。外接 HKC G27H2Max 2560x1440@200、缩放 1。显示参数和热插拔档位统一由 [kanshi](kanshi/config) 管理。
 - 默认终端 Kitty，使用 CaskaydiaCove Nerd Font Mono 11 pt、Noctalia 配色、85% 背景不透明度和 Niri 原生模糊。Shell 使用 zsh + oh-my-zsh（`/usr/share/oh-my-zsh`）+ powerlevel10k。
 - 输入法 fcitx5，当前默认 `pinyin`；X11/Java 应用走 xwayland-satellite

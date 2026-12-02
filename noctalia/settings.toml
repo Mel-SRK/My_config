@@ -317,18 +317,12 @@ wallpaper_scheme = "m3-content"
     builtin_ids = [
         "alacritty",
         "btop",
-        "cava",
         "gtk3",
         "gtk4",
-        "ghostty",
-        "hyprland",
         "kcolorscheme",
         "kitty",
-        "labwc",
-        "mango",
         "niri",
-        "qt",
-        "umbriel"
+        "qt"
     ]
 
 [wallpaper]
