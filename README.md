@@ -186,6 +186,7 @@ greetd 的两个文件（`/etc/greetd/config.toml`、`/etc/pam.d/greetd`）装�
 - overview 背景要 `backdrop.enabled=true`（config 和 state 两处都要）+ niri 里 `match namespace="^noctalia-backdrop"`
 - 声明式的值"不生效"时，先 grep state 那份
 - 顶栏左端的「桌面管理」打开独立浮动面板，提供显示档位、桌面集成和维护检查。也可运行 `mycfg-desktop open`。控制中心保留 Noctalia 原生防休眠。 [部署、终端命令与回退](docs/desktop-panel.md)
+- 空闲到点却没锁屏/熄屏时先看 `~/.cache/noctalia/noctalia.log`：出现 `idle behavior ... suppressed (screensaver inhibit locks=1)` 说明有程序持有 logind idle inhibitor，Noctalia 会跳过该行为，inhibitor 解除后从头重计（设置里「空闲」页的实时状态显示「已抑制空闲：外部来源」）。Chrome 播放音视频属于预期；OMP（oh-my-pi）的 `power.sleepPrevention` 默认 `idle`，agent 回合期间同样持有，`systemd-inhibit --list` 里是 `omp ... idle omp agent session block`。本机已设为 `off`（`omp config set power.sleepPrevention off`，写在 `~/.omp/agent/config.yml`，不由仓库部署，重装后手动再执行）。想立即熄屏按 `Mod+Shift+P`。
 
 ## 输入法
 
